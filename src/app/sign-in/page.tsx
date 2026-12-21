@@ -11,7 +11,7 @@ export default async function SignIn() {
         <h1>Jobline</h1>
         <p className="lede">From enquiry to paid, without the shared spreadsheet.</p>
         {demo ? <PickRole /> : <SignInForm />}
-        {demo && <p className="small">Pick a role to look around, no password needed. The workshop, its customers and all amounts are made up. The demo resets by itself every few hours.</p>}
+        {demo && <p className="small">Pick a role to look around, no password needed. The workshop, its customers and all amounts are made up. You get your own copy: nobody else sees what you type or upload, and it is deleted after a few hours.</p>}
       </div></div>
     </main>
   );

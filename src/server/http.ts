@@ -7,6 +7,7 @@ import { countDemoUse, publicContext, runAction, staffContext, type Caller } fro
 import { startImport } from "./actions/imports";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
+import type { DemoCopies } from "./demo";
 import { exportInput, exportList } from "./documents/exports";
 import { addFile, MAX_FILE_BYTES, readFile } from "./documents/files";
 import { invoicePdf, jobSheetPdf, publicQuotePdf, quotePdf, type PdfFile } from "./documents/pdf";
@@ -14,7 +15,9 @@ import { AppError } from "./errors";
 import { login, logout, SESSION_DAYS, viewAs, whoIs } from "./session";
 
 export interface Server {
+  /** In the demo this is the untouched company, for requests from nobody in particular. */
   db: Db;
+  demo?: DemoCopies;
   config: Config;
   clock: () => Date;
 }
@@ -23,6 +26,15 @@ const MAX_JSON = 2 * 1024 * 1024;
 const MAX_FORM = MAX_FILE_BYTES + 64 * 1024;
 
 const cookieName = (config: Config) => (config.secureCookies ? "__Host-jobline" : "jobline");
+
+const visitorCookie = (config: Config) => (config.secureCookies ? "__Host-jobline_visitor" : "jobline_visitor");
+/** Set after a sign-in. See login in session.ts. */
+const DEVICE_COOKIE = "jobline_device";
+const DEVICE_DAYS = 365;
+
+/** The address the proxy saw. Without a trusted proxy the header is whatever the sender typed. */
+const addressOf = (request: Request, config: Config): string | null =>
+  (config.trustProxy ? request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null : null);
 
 const setCookie = (config: Config, name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${config.secureCookies ? "; Secure" : ""}`;
@@ -38,9 +50,12 @@ export function readCookie(header: string | null, name: string): string | undefi
 export async function callerFrom(server: Server, headers: Headers): Promise<Caller> {
   const cookies = headers.get("cookie");
   const now = server.clock();
-  const actor = await whoIs(server.db, readCookie(cookies, cookieName(server.config)), now);
-  const visitor = readCookie(cookies, "jobline_visitor");
-  return { db: server.db, config: server.config, actor, now, visitorId: visitor && /^[\w-]{1,64}$/.test(visitor) ? visitor : null };
+  const visitor = readCookie(cookies, visitorCookie(server.config));
+  const visitorId = visitor && /^[\w-]{1,64}$/.test(visitor) ? visitor : null;
+  // Everything a request does goes through this one database, so a visitor has no way into another copy.
+  const db = server.demo?.find(visitorId) ?? server.db;
+  const actor = await whoIs(db, readCookie(cookies, cookieName(server.config)), now);
+  return { db, config: server.config, actor, now, visitorId, ...(server.demo ? { hasRoom: () => server.demo!.hasRoom() } : {}) };
 }
 
 /** A browser always sends Origin on a POST. Anything that is not our own page is refused, with or without cookies. */
@@ -143,18 +158,21 @@ export const routes: Route[] = [
   },
   {
     method: "POST", path: /^\/api\/session$/, label: "/api/session", access: "public", summary: "Sign in with { email, password }. Sets the session cookie",
-    async run(server, request) {
+    async run(server, request, caller) {
       const input = await readJson(request, z.object({ email: z.string().max(200), password: z.string().max(200) }));
-      const ip = server.config.trustProxy ? (request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() ?? null) : null;
-      const token = await login(server.db, { ...input, ip }, server.clock());
-      return json({ ok: true }, 200, [setCookie(server.config, cookieName(server.config), token, SESSION_DAYS * 86_400)]);
+      const device = readCookie(request.headers.get("cookie"), DEVICE_COOKIE);
+      const signedIn = await login(caller.db, server.config.secret, { ...input, device, ip: addressOf(request, server.config) }, caller.now);
+      return json({ ok: true }, 200, [
+        setCookie(server.config, cookieName(server.config), signedIn.token, SESSION_DAYS * 86_400),
+        setCookie(server.config, DEVICE_COOKIE, signedIn.device, DEVICE_DAYS * 86_400),
+      ]);
     },
   },
   {
     method: "DELETE", path: /^\/api\/session$/, label: "/api/session", access: "signed in", summary: "Sign out",
-    async run(server, request) {
+    async run(server, request, caller) {
       const token = readCookie(request.headers.get("cookie"), cookieName(server.config));
-      if (token) await logout(server.db, token);
+      if (token) await logout(caller.db, token);
       return json({ ok: true }, 200, [setCookie(server.config, cookieName(server.config), "", 0)]);
     },
   },
@@ -162,11 +180,14 @@ export const routes: Route[] = [
     method: "POST", path: /^\/api\/session\/view-as$/, label: "/api/session/view-as", access: "public, demo mode only", summary: "Demo switcher: { role } gives a session as that role without a password",
     async run(server, request, caller) {
       const { role } = await readJson(request, z.object({ role: z.enum(ROLES) }));
-      const visitor = caller.visitorId ?? randomUUID();
-      const token = await viewAs(server.db, server.config, role, visitor, caller.now);
+      // Only an id that already has a copy is kept. Any other becomes a new random one, so nobody can choose it.
+      const own = server.demo ? server.demo.find(caller.visitorId ?? null) : caller.db;
+      const visitor = own && caller.visitorId ? caller.visitorId : randomUUID();
+      const db = own ?? await server.demo!.make(visitor, addressOf(request, server.config));
+      const token = await viewAs(db, server.config, role, visitor, caller.now);
       return json({ role }, 200, [
         setCookie(server.config, cookieName(server.config), token, SESSION_DAYS * 86_400),
-        setCookie(server.config, "jobline_visitor", visitor, SESSION_DAYS * 86_400),
+        setCookie(server.config, visitorCookie(server.config), visitor, SESSION_DAYS * 86_400),
       ]);
     },
   },
@@ -193,7 +214,8 @@ export const routes: Route[] = [
       if (context.actor.role === "crew") throw new AppError(403, "not_allowed", "You do not have access to this.");
       const upload = await readUpload(request);
       await countDemoUse(caller, upload.bytes.length);
-      return json(await startImport(context, upload.name, upload.bytes));
+      const started = await startImport(context, upload.name, upload.bytes, (stored) => countDemoUse(caller, stored));
+      return json(started);
     },
   },
   {

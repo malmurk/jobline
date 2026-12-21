@@ -67,9 +67,11 @@ const draftFields = z.object({
 
 export const save = staff({
   summary: "Save a draft quote. `lockVersion` works like the job version: a second save on an old copy is refused with both versions",
-  roles: OFFICE, writes: true, errors: ["not_found", "changed_by_someone_else", "quote_not_draft", "amount_too_large"],
+  roles: OFFICE, writes: true, errors: ["not_found", "changed_by_someone_else", "quote_not_draft", "amount_too_large", "quote_date_too_far"],
   input: z.object({ quoteId: uuid, lockVersion: z.int().min(1), draft: draftFields }),
-  async run({ db, actor }, { quoteId: id, lockVersion, draft }) {
+  async run({ db, actor, today }, { quoteId: id, lockVersion, draft }) {
+    // The approval link works until this day, so it cannot be open for ever.
+    if (draft.validUntil > addDays(today, 366)) throw new AppError(422, "quote_date_too_far", "A quote can be valid for up to a year.");
     await findJob(db, actor, (await getQuote(db, id)).jobId);
     return db.transaction(async (tx) => {
       const { quote } = await lockQuote(tx, id);
@@ -171,19 +173,24 @@ export const recordDecision = staff({
 
 const token = z.string().min(1).max(600);
 
+/** Closing a job as lost takes its links back. */
+export const withdrawn = () => new AppError(403, "link_invalid", "This quote has been withdrawn.");
+
 export const publicView = open({
   summary: "The quote behind an approval link, for the customer",
   writes: false, errors: ["link_invalid", "link_expired", "not_found"],
   input: z.object({ token }),
   async run({ db, config, now, today, settings }, input) {
     const quote = await getQuote(db, readApprovalToken(config.secret, input.token, now));
-    const [job] = await db.select({ number: jobs.number, title: jobs.title, customerName: customers.name })
+    const [row] = await db.select({ number: jobs.number, title: jobs.title, customerName: customers.name, outcome: jobs.outcome })
       .from(jobs).innerJoin(customers, eq(customers.id, jobs.customerId)).where(eq(jobs.id, quote.jobId));
+    if (row!.outcome === "lost") throw withdrawn();
+    const { outcome: _, ...job } = row!;
     const [newer] = await db.select({ one: sql`1` }).from(quotes)
       .where(and(eq(quotes.jobId, quote.jobId), ne(quotes.id, quote.id), inArray(quotes.status, ["sent", "approved"]), sql`${quotes.version} > ${quote.version}`));
     return {
       company: { name: settings.companyName, address: settings.companyAddress, currency: settings.currency },
-      job: job!,
+      job,
       quote: {
         version: quote.version, status: quote.status, validUntil: quote.validUntil, message: quote.message,
         items: quote.items, totals: quote.totals, depositBp: quote.depositBp, decidedAt: quote.decidedAt, decidedBy: quote.decidedBy,

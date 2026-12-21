@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { guessDateOrder, parseDate, parseMoney, parseStage } from "@/domain/import/cells";
-import { customerKey, looksLikeTypo } from "@/domain/import/customers";
+import { customerKey, NameIndex } from "@/domain/import/customers";
 import { findHeaderRow, guessMapping, netFromGross, previewImport, type ImportOptions } from "@/domain/import/preview";
 import { applyRate } from "@/domain/money";
 
@@ -44,8 +44,16 @@ describe("reading cells", () => {
 describe("customers", () => {
   it("joins spellings and spots typos, but not numbered units", () => {
     expect(customerKey("Müller & Sons Ltd.")).toBe(customerKey("muller and sons"));
-    expect(looksLikeTypo("hollow bakery", "holow bakery")).toBe(true);
-    expect(looksLikeTypo("harbour unit 4", "harbour unit 5")).toBe(false);
+    const alike = (a: string, b: string) => {
+      const names = new NameIndex();
+      names.add({ key: a, name: a, id: null });
+      return names.similar(b) !== undefined;
+    };
+    expect(alike("hollow bakery", "holow bakery")).toBe(true);
+    expect(alike("hollow bakery", "hollow bkaery")).toBe(true);
+    expect(alike("hollow bakery", "hollow brewery")).toBe(false);
+    expect(alike("acme", "acne")).toBe(false); // too short to tell
+    expect(alike("harbour unit 4", "harbour unit 5")).toBe(false);
   });
 });
 

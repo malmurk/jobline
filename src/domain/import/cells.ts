@@ -13,6 +13,12 @@ export interface Parsed<T> {
 export const text = (cell: RawCell | undefined): string =>
   cell === null || cell === undefined ? "" : String(cell).replace(/[\s\u00a0\u202f]+/g, " ").trim();
 
+/** A cell as it is quoted in a message. */
+export const short = (raw: string): string => (raw.length > 60 ? `${raw.slice(0, 57)}...` : raw);
+
+/** No date, amount or status is longer. The patterns below only ever see short text, so a cell cannot be made slow to read. */
+const LONGEST = 100;
+
 export type DateOrder = "dmy" | "mdy";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -34,9 +40,10 @@ export function guessDateOrder(cells: readonly (RawCell | undefined)[]): { order
 export function parseDate(cell: RawCell | undefined, column: { order: DateOrder; certain: boolean }): Parsed<IsoDate> {
   const raw = text(cell);
   if (raw === "" || raw === "-") return { value: null };
+  if (raw.length > LONGEST) return { value: null, error: `"${short(raw)}" is not a date we can read` };
   const done = (value: IsoDate | null, warning?: string): Parsed<IsoDate> => {
-    if (!value) return { value: null, error: `"${raw}" is not a real date` };
-    if (value < "2000-01-01" || value > "2099-12-31") return { value: null, error: `"${raw}" is outside 2000 to 2099` };
+    if (!value) return { value: null, error: `"${short(raw)}" is not a real date` };
+    if (value < "2000-01-01" || value > "2099-12-31") return { value: null, error: `"${short(raw)}" is outside 2000 to 2099` };
     return warning ? { value, warning } : { value };
   };
   const year = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
@@ -55,22 +62,23 @@ export function parseDate(cell: RawCell | undefined, column: { order: DateOrder;
     const order: DateOrder = a > 12 ? "dmy" : b > 12 ? "mdy" : column.order;
     const value = order === "dmy" ? makeIsoDate(year(m[3]!), b, a) : makeIsoDate(year(m[3]!), a, b);
     const unclear = a <= 12 && b <= 12 && a !== b && !column.certain;
-    return done(value, unclear ? `"${raw}" can be read two ways; read as ${order === "dmy" ? "day first" : "month first"}` : undefined);
+    return done(value, unclear ? `"${short(raw)}" can be read two ways; read as ${order === "dmy" ? "day first" : "month first"}` : undefined);
   }
   const month = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
   m = /^(\d{1,2})(?:st|nd|rd|th)?[ .-]+([A-Za-z]{3,9})\.?[ ,.-]+(\d{4}|\d{2})$/.exec(raw);
   if (m) return done(makeIsoDate(year(m[3]!), month(m[2]!), Number(m[1])));
   m = /^([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(raw);
   if (m) return done(makeIsoDate(Number(m[3]), month(m[1]!), Number(m[2])));
-  return { value: null, error: `"${raw}" is not a date we can read` };
+  return { value: null, error: `"${short(raw)}" is not a date we can read` };
 }
 
 /** Reads "1.200,50", "1,200.50", "€ 1 200" and plain numbers. */
 export function parseMoney(cell: RawCell | undefined): Parsed<Cents> {
   const raw = text(cell);
   if (raw === "" || raw === "-") return { value: null };
-  const bad = (why: string): Parsed<Cents> => ({ value: null, error: `"${raw}" ${why}` });
+  const bad = (why: string): Parsed<Cents> => ({ value: null, error: `"${short(raw)}" ${why}` });
 
+  if (raw.length > LONGEST) return bad("is not an amount");
   if (typeof cell === "number") {
     const [whole = "0", fraction = ""] = cell.toFixed(4).split(".");
     if (cell < 0) return bad("is below zero");
@@ -101,7 +109,7 @@ export function parseMoney(cell: RawCell | undefined): Parsed<Cents> {
   }
   const [whole, fraction] = compact.split(sep) as [string, string];
   if (fraction.length === 3 && whole.length <= 3 && whole !== "0") {
-    return { ...finish(whole + fraction, ""), warning: `"${raw}" read as ${whole}${fraction}, not ${whole} and a fraction` };
+    return { ...finish(whole + fraction, ""), warning: `"${short(raw)}" read as ${whole}${fraction}, not ${whole} and a fraction` };
   }
   return finish(whole, fraction);
 
@@ -110,7 +118,7 @@ export function parseMoney(cell: RawCell | undefined): Parsed<Cents> {
       // A sheet formula can leave 4 decimals behind; round half up on digits, not on a float.
       const up = Number(fraction[2]) >= 5 ? 1 : 0;
       const value = Number(whole) * 100 + Number(fraction.slice(0, 2)) + up;
-      return check(value, `"${raw}" rounded to 2 decimals`);
+      return check(value, `"${short(raw)}" rounded to 2 decimals`);
     }
     return check(Number(whole) * 100 + Number(fraction.padEnd(2, "0")));
   }
@@ -134,9 +142,10 @@ const STATUS_WORDS: Record<Stage, readonly string[]> = {
 export function parseStage(cell: RawCell | undefined): Parsed<Stage> {
   const raw = text(cell);
   if (raw === "") return { value: null };
+  if (raw.length > LONGEST) return { value: null, error: `"${short(raw)}" is not a stage we know` };
   const words = ` ${raw.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z]+/g, " ").trim()} `;
   if (/ (not|no|never|cancelled|canceled|on hold) /.test(words)) {
-    return { value: null, error: `"${raw}" needs a person to pick the stage` };
+    return { value: null, error: `"${short(raw)}" needs a person to pick the stage` };
   }
   const find = (haystack: string, wrap: (w: string) => string) =>
     STAGES.filter((s) => STATUS_WORDS[s].some((w) => haystack.includes(wrap(w))));
@@ -151,12 +160,12 @@ export function parseStage(cell: RawCell | undefined): Parsed<Stage> {
     glued = true;
   }
   const value = hits.at(-1);
-  if (!value) return { value: null, error: `"${raw}" is not a stage we know` };
+  if (!value) return { value: null, error: `"${short(raw)}" is not a stage we know` };
   const mentionsMoney = /paid|invoiced|deposit/.test(words);
   if (hits.length > 1 || glued || mentionsMoney) {
     return {
       value,
-      warning: `"${raw}" read as ${STAGE_LABELS[value]}${mentionsMoney ? "; check the paid column too" : ""}`,
+      warning: `"${short(raw)}" read as ${STAGE_LABELS[value]}${mentionsMoney ? "; check the paid column too" : ""}`,
     };
   }
   return { value };

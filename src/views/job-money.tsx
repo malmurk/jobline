@@ -16,14 +16,20 @@ interface Props {
 }
 
 export function JobMoney({ office: { money }, currency }: Pick<Props, "office" | "currency">) {
-  const rows = [
-    ["Agreed", money.agreedCents], ["Invoiced", money.invoicedCents], ["Paid", money.paidCents], ["Owed", money.owedCents],
-    ["Still to invoice", money.toInvoiceCents], ...(money.aheadCents ? [["Paid ahead", money.aheadCents] as const] : []),
-  ] as const;
+  // The large line is the one to act on, and it is never a zero.
+  const large = money.owedCents > 0 ? "Owed" : money.toInvoiceCents > 0 ? "Still to invoice" : money.paidCents > 0 ? "Paid" : null;
+  const lines = {
+    Agreed: money.agreedCents, Invoiced: money.invoicedCents, Paid: money.paidCents, Owed: money.owedCents,
+    "Still to invoice": money.toInvoiceCents, ...(money.aheadCents ? { "Paid ahead": money.aheadCents } : {}),
+  };
+  const settled = large === "Paid";
+  const names = (Object.keys(lines) as (keyof typeof lines)[]).filter((n) => n !== large);
+  const small = (name: string) => name === "Owed" || name === "Still to invoice" || name === "Paid ahead";
+  const order = [...names.filter((n) => !small(n)), ...(large ? [large] : []), ...names.filter(small)] as (keyof typeof lines)[];
   return (
     <section aria-labelledby="money" className="sign sign-green job-money"><div>
       <h2 id="money" className="vh">Money on this job</h2>
-      <dl className="miles">{rows.map(([name, cents]) => <div key={name} className={name === "Owed" ? "big" : name === "Still to invoice" || name === "Paid ahead" ? "small" : undefined}><dt>{name}</dt><dd data-money={name}>{formatMoney(cents, currency)}</dd></div>)}</dl>
+      <dl className="miles">{order.map((name) => <div key={name} className={name === large ? "big" : small(name) ? "small" : undefined}><dt>{name !== large ? name : settled ? "Paid in full" : name === "Still to invoice" ? "To invoice" : name}</dt><dd data-money={name}>{formatMoney(lines[name]!, currency)}</dd></div>)}</dl>
     </div></section>
   );
 }

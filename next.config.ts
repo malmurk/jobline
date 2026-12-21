@@ -14,8 +14,10 @@ const headers = [
 const config: NextConfig = {
   poweredByHeader: false,
   output: process.env.STANDALONE === "1" ? "standalone" : undefined,
-  outputFileTracingIncludes: { "/**": ["./drizzle/**/*", "./assets/fonts/**/*", "./samples/*", "./node_modules/@electric-sql/pglite/dist/**/*"] },
-  serverExternalPackages: ["@electric-sql/pglite", "pdfkit", "pg", "read-excel-file", "write-excel-file"],
+  outputFileTracingIncludes: { "/**": ["./drizzle/**/*", "./assets/fonts/**/*", "./samples/*", "./workers/*", "./node_modules/csv-parse/**/*", "./node_modules/@electric-sql/pglite/dist/**/*"] },
+  // The local database and the key that signs approval links must never end up in a build.
+  outputFileTracingExcludes: { "/**": ["./.data/**/*", "./.cache/**/*", "./.env*"] },
+  serverExternalPackages: ["@electric-sql/pglite", "pdfkit", "pg", "write-excel-file"],
   headers: async () => [
     { source: "/:path*", headers },
     { source: "/q/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },

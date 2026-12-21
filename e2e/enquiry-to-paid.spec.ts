@@ -48,8 +48,11 @@ test("import the messy file, quote, approve, invoice, part payment", async ({ pa
   const link = await page.getByLabel("Approval link").inputValue();
   expect(link).toContain("/q/");
 
-  // The customer has another browser and no account.
-  const customer = await (await browser.newContext()).newPage();
+  // In the demo a link opens only for the visitor who made it, and says so to anybody else.
+  const stranger = await (await browser.newContext()).newPage();
+  await stranger.goto(link);
+  await expect(stranger.getByText("opens only in the browser that made it")).toBeVisible();
+  const customer = await page.context().newPage();
   await customer.goto(link);
   await expect(customer.getByRole("heading", { level: 1 })).toContainText("Quote");
   await expect(customer.getByText("€600.00")).toBeVisible(); // 1.5 x 333.33 = 500.00, and 20% tax
@@ -82,8 +85,14 @@ test("import the messy file, quote, approve, invoice, part payment", async ({ pa
 });
 
 test("two people edit one job and nothing is lost silently", async ({ browser }) => {
+  // The visitor cookie names the copy of the demo, so two browsers with the same one work in the same company.
+  const first = await browser.newContext();
+  await first.request.post("/api/session/view-as", { data: { role: "owner" }, headers: { origin: new URL(test.info().project.use.baseURL!).origin } });
+  const visitor = (await first.cookies()).find((c) => c.name === "jobline_visitor")!;
   const people = await Promise.all(["Owner", "Office"].map(async (role) => {
-    const page = await (await browser.newContext()).newPage();
+    const context = await browser.newContext();
+    await context.addCookies([visitor]);
+    const page = await context.newPage();
     await page.goto("/sign-in");
     await page.getByRole("button", { name: role }).click();
     await expect(page.getByRole("heading", { name: "Board", level: 1 })).toBeVisible();

@@ -1,5 +1,5 @@
 # docker build -t jobline .
-# docker run -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
+# docker run --restart unless-stopped -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -16,6 +16,7 @@ COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/assets ./assets
 COPY --from=build /app/samples ./samples
+COPY --from=build /app/workers ./workers
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

@@ -105,7 +105,7 @@ export function Board({ board, currency, crew, filters, compact }: { board: Acti
                   {column.jobs.map((job) => (
                     <li key={job.id} className="job" data-job={job.id} data-late={job.late || undefined} data-owed={(job.stage === "installed" && !!job.money?.owedCents) || undefined} draggable
                       onDragStart={(e) => { e.dataTransfer.setData(CARD, job.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setOver(null)}>
-                      <Card job={job} currency={currency} today={board.today} />
+                      <Card job={job} currency={currency} today={board.today} compact={compact} />
                       <MoveTo job={job} crew={crew} busy={busy} onMove={(to) => { moved.current = job.id; void move(job, to).then((ok) => { if (!ok) moved.current = null; }); }} />
                     </li>
                   ))}
@@ -129,17 +129,19 @@ function When({ job, today }: { job: JobCard; today: string }) {
   return job.late ? <>{words.replace(/ late$/, "")}<span className="late-word"> late</span></> : words;
 }
 
-function Card({ job, currency, today }: { job: JobCard; currency: string; today: string }) {
+function Card({ job, currency, today, compact }: { job: JobCard; currency: string; today: string; compact: boolean }) {
   const installed = job.stage === "installed";
   const cents = job.money && (installed ? job.money.owedCents || job.money.toInvoiceCents : job.money.agreedCents);
   return (
     <>
       <h3>
-        <Link href={`/jobs/${job.id}`} draggable={false} prefetch={false} title={`${job.customerName}, ${job.title}`}>
+        <Link href={`/jobs/${job.id}`} draggable={false} prefetch={false} title={compact ? undefined : `${job.customerName}, ${job.title}`}>
           <span className="no">{job.number}</span> <span className="name">{job.customerName}</span> <span className="what">{job.title}</span>
           <Pending />
         </Link>
       </h3>
+      {/* A compact row is too short for all of it: the rest shows on hover and on keyboard focus. */}
+      {compact && <p className="tip" aria-hidden="true"><b>{job.number} {job.customerName}</b> {job.title}</p>}
       <p className="foot">
         <span className="when">{installed ? (job.money ? afterInstall(job.money) : "Done") : <When job={job} today={today} />}</span>
         {!!cents && <span className="sum">{formatMoney(cents, currency)}</span>}

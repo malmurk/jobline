@@ -114,7 +114,9 @@ label.option:hover { border-color: var(--ink); }
 .import-bar [data-tone="error"] { background: var(--red); }
 .import-bar [data-tone="warning"] { background: var(--blue); }
 .import-bar[aria-busy="true"] > p { opacity: 0.6; }
-.import-bar .btn:disabled { background: #33463d; border-color: #33463d; color: #d2dcd8; }
+.import-bar .btn:disabled { background: none; border: 1.5px dashed #7d9087; color: #a9b9b2; }
+.import-bar .why { max-width: 250px; font-size: 0.9375rem; line-height: 1.3; font-weight: 600; }
+.import-bar .why:empty { display: none; }
 .import-bar .problem { flex-basis: 100%; color: var(--ink); }
 .import-cols { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; align-items: start; }
 .import-cols > div { display: grid; gap: 16px; min-width: 0; }
@@ -150,6 +152,7 @@ label.option:hover { border-color: var(--ink); }
 /* Money */
 .money-signs { grid-template-columns: minmax(400px, 5fr) 7fr; padding-top: 0; }
 .money-signs .big { padding-bottom: 6px; }
+@media (min-width: 761px) { .job-money .big { font-size: 2.125rem; } }
 .overdue-sign h2 { font-size: 1.375rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
 .overdue-sign h2 b { font-size: 2.5rem; font-weight: 900; letter-spacing: -0.025em; }
 .ages { margin-top: 8px; }

@@ -1,7 +1,7 @@
 import type { IsoDate } from "../dates";
 import { applyRate, taxInside, type Cents } from "../money";
 import type { Stage } from "../stages";
-import { guessDateOrder, parseDate, parseMoney, parseStage, text, type RawCell } from "./cells";
+import { guessDateOrder, parseDate, parseMoney, parseStage, short, text, type RawCell } from "./cells";
 import { customerKey, NameIndex, type KnownName } from "./customers";
 
 export const IMPORT_FIELDS = [
@@ -29,7 +29,7 @@ const HEADER_WORDS: Record<ImportField, readonly string[]> = {
 };
 
 const headerKey = (cell: RawCell | undefined) =>
-  text(cell).toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z]+/g, " ").trim();
+  text(cell).slice(0, 200).toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z]+/g, " ").trim();
 
 export function guessMapping(header: readonly RawCell[]): Mapping {
   const keys = header.map(headerKey);
@@ -129,6 +129,8 @@ export interface ImportPreview {
   skipped: number[];
   /** Rows that cannot be imported until a cell is fixed or the row is skipped. */
   blocked: number[];
+  /** Names that were not checked for typos, because the file holds too many that look alike. */
+  namesNotCompared: number;
 }
 
 /** Largest net price whose gross is not above the target; the missing cent becomes a rounding line. */
@@ -146,7 +148,7 @@ export function previewImport(
 ): ImportPreview {
   const { mapping, fixes } = options;
   const skip = new Set(options.skip);
-  const out: ImportPreview = { rows: [], issues: [], questions: [], blank: [], skipped: [], blocked: [] };
+  const out: ImportPreview = { rows: [], issues: [], questions: [], blank: [], skipped: [], blocked: [], namesNotCompared: 0 };
   const body = sheet.slice(headerRow + 1);
   const rawOf = (row: readonly RawCell[], field: ImportField): RawCell | undefined => {
     const column = mapping[field];
@@ -197,8 +199,8 @@ export function previewImport(
       if (text(cell(field)).length > max) issue(field, "error", `Longer than ${max} characters`);
     }
     const email = text(cell("email"));
-    if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)) {
-      issue("email", "error", `"${email}" is not an email address`);
+    if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      issue("email", "error", `"${short(email)}" is not an email address`);
     }
     const stage = read("stage", parseStage(cell("stage")));
     if (!stage && !text(cell("stage"))) issue("stage", "warning", "No status, so it starts as Enquiry");
@@ -270,5 +272,6 @@ export function previewImport(
     });
   });
   out.questions = [...questions.values()];
+  out.namesNotCompared = names.notCompared;
   return out;
 }

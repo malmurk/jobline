@@ -1,24 +1,40 @@
-import { and, asc, count, eq, gt, lt } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { and, asc, count, eq, gt, inArray, lt } from "drizzle-orm";
 import type { Role } from "@/domain/roles";
 import type { Actor } from "./actions/define";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { loginAttempts, sessions, users } from "./db/schema";
 import { AppError } from "./errors";
-import { newToken, passwordMatches, sha256 } from "./tokens";
+import { deviceSignature, newToken, passwordMatches, sha256 } from "./tokens";
 
 export const SESSION_DAYS = 14;
 const WINDOW_MS = 15 * 60_000;
-const LIMITS = { email: 10, ip: 50 } as const;
+/** Tries in 15 minutes. `email` counts all strangers together, so it is high: at 10, anyone could lock a person out. */
+const LIMITS = { device: 10, emailFromAddress: 10, address: 50, email: 100 } as const;
 
-/** The attempt is written before it is counted, so parallel guesses cannot slip under the limit. */
-async function countAttempt(db: Db, key: string, limit: number, now: Date) {
-  await db.insert(loginAttempts).values({ key, at: now });
-  const [row] = await db.select({ n: count() }).from(loginAttempts)
-    .where(and(eq(loginAttempts.key, key), gt(loginAttempts.at, new Date(now.getTime() - WINDOW_MS))));
-  if (row!.n > limit) {
-    throw new AppError(429, "too_many_attempts", "Too many tries. Wait 15 minutes and try again.");
+/**
+ * The attempts are written before they are counted, so parallel guesses cannot slip under a limit.
+ * A refused try is taken out again: nobody can keep an account locked by going on.
+ */
+async function countAttempts(db: Db, limits: [key: string, limit: number][], now: Date): Promise<number[]> {
+  const written = await db.insert(loginAttempts).values(limits.map(([key]) => ({ key, at: now }))).returning({ id: loginAttempts.id });
+  const ids = written.map((w) => w.id);
+  for (const [key, limit] of limits) {
+    const [row] = await db.select({ n: count() }).from(loginAttempts)
+      .where(and(eq(loginAttempts.key, key), gt(loginAttempts.at, new Date(now.getTime() - WINDOW_MS))));
+    if (row!.n > limit) {
+      await db.delete(loginAttempts).where(inArray(loginAttempts.id, ids));
+      throw new AppError(429, "too_many_attempts", "Too many tries. Wait 15 minutes and try again.");
+    }
   }
+  return ids;
+}
+
+/** The part of the cookie that names the browser, when this person has signed in there before. */
+function knownDevice(secret: string, email: string, cookie: string | undefined): string | null {
+  const [name = "", signature = "", extra] = (cookie ?? "").split(".");
+  return name && extra === undefined && deviceSignature(secret, email, name).equals(Buffer.from(signature, "base64url")) ? name : null;
 }
 
 async function startSession(db: Db, userId: string, visitorId: string | null, now: Date): Promise<string> {
@@ -31,17 +47,35 @@ async function startSession(db: Db, userId: string, visitorId: string | null, no
   return token;
 }
 
-export async function login(db: Db, input: { email: string; password: string; ip: string | null }, now: Date): Promise<string> {
+interface Login {
+  email: string;
+  password: string;
+  ip: string | null;
+  device: string | undefined;
+}
+
+/**
+ * A browser this person has used before has tries of its own, so a stranger who guesses at the account cannot
+ * shut its owner out of it. The cookie proves only that: it gives 10 tries, never a session.
+ */
+export async function login(db: Db, secret: string, input: Login, now: Date): Promise<{ token: string; device: string }> {
   const email = input.email.trim().toLowerCase();
   await db.delete(loginAttempts).where(lt(loginAttempts.at, new Date(now.getTime() - WINDOW_MS)));
-  await countAttempt(db, `email:${email}`, LIMITS.email, now);
-  if (input.ip) await countAttempt(db, `ip:${input.ip}`, LIMITS.ip, now);
+  const known = knownDevice(secret, email, input.device);
+  const limits: [string, number][] = known ? [[`device:${known}`, LIMITS.device]] : [
+    ...(input.ip ? [[`from:${input.ip} ${email}`, LIMITS.emailFromAddress], [`ip:${input.ip}`, LIMITS.address]] as [string, number][] : []),
+    [`email:${email}`, LIMITS.email],
+  ];
+  const written = await countAttempts(db, limits, now);
   const [user] = await db.select().from(users).where(and(eq(users.email, email), eq(users.active, true)));
   if (!(await passwordMatches(input.password, user?.passwordHash ?? null)) || !user) {
     throw new AppError(401, "wrong_login", "The email or password is wrong.");
   }
-  await db.delete(loginAttempts).where(eq(loginAttempts.key, `email:${email}`));
-  return startSession(db, user.id, null, now);
+  // A right password is not a guess. The count for all strangers stays, or an owner who signs in would reset it for them.
+  await db.delete(loginAttempts).where(inArray(loginAttempts.id, written));
+  if (known) await db.delete(loginAttempts).where(eq(loginAttempts.key, `device:${known}`));
+  const name = known ?? randomBytes(16).toString("base64url");
+  return { token: await startSession(db, user.id, null, now), device: `${name}.${deviceSignature(secret, email, name).toString("base64url")}` };
 }
 
 /** "View as" in the demo: a session for the first person with that role, no password. */

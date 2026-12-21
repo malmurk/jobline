@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { ActionResult } from "@/server/actions";
-import { DEMO_IMPORT_ROWS, DEMO_SHEET_BYTES } from "@/server/actions/imports";
+import { DEMO_IMPORT_ROWS } from "@/server/actions/imports";
 import { counters, customers, invoices, jobs, notes } from "@/server/db/schema";
-import { unzippedSize } from "@/server/documents/sheets";
-import { answer, App, pgliteApp } from "./helpers/app";
+import { readSpreadsheet } from "@/server/documents/sheets";
+import { answer, App, codeOf, pgliteApp } from "./helpers/app";
+import { book, HEAD, inline, rowAt } from "./helpers/xlsx";
 
 let app: App;
 let office: string;
@@ -133,15 +134,28 @@ describe("files that are refused", () => {
     expect(await refused(new Uint8Array([1, 0, 2, 0, 10, 65, 0]), "binary.csv")).toBe("415 sheet_unreadable");
   });
 
-  it("refuses a zip bomb by its declared size, before unpacking it", async () => {
-    const bomb = sample("xlsx");
-    const view = new DataView(bomb.buffer);
-    const normal = unzippedSize(bomb);
-    let at = 0;
-    while (view.getUint32(at, true) !== 0x02014b50) at += 1;
-    view.setUint32(at + 24, 0xf0000000, true);
-    expect(normal).toBeLessThan(1024 * 1024);
-    expect(await answer(app.upload("/api/imports", office, "bomb.xlsx", bomb))).toBe("413 file_too_large");
+  it("ends the reader and not the server when a file needs too much memory or time", async () => {
+    const heavy = book({ rows: HEAD + Array.from({ length: 4_000 }, (_, i) => rowAt(i + 2)).join(""), shared: "<si><t>word</t></si>".repeat(400_000) });
+    expect(await codeOf(readSpreadsheet(heavy))).toBe("ok");
+    expect(await codeOf(readSpreadsheet(heavy, { memoryMb: 12, ms: 10_000 }))).toBe("sheet_unreadable");
+    expect(await codeOf(readSpreadsheet(heavy, { memoryMb: 256, ms: 30 }))).toBe("sheet_unreadable");
+    expect((await upload(sample("xlsx"), "next.xlsx")).rowCount).toBe(17);
+  });
+
+  it("reads every kind of cell a spreadsheet program writes", async () => {
+    const cell = (ref: string, rest: string) => `<c r="${ref}" ${rest}</c>`;
+    const rows = HEAD
+      + `<row r="3">${inline("A3", "R&amp;D &#x20AC;")}${cell("C3", 's="1"><v>46000.75</v>')}${cell("D3", 's="2"><v>46000</v>')}${cell("E3", 's="3"><v>46000</v>')}</row>`
+      + `<row r="4">${cell("A4", 't="s"><v>1</v>')}${cell("B4", 't="b"><v>1</v>')}${cell("C4", 't="str"><f>A1</f><v>made</v>')}${cell("D4", 't="e"><v>#REF!</v>')}${cell("E4", "><v>1.5E3</v>")}</row><row r="900"><c r="ZZ900" s="1"/></row>`;
+    const file = (workbook = "") => book({
+      rows, workbook, shared: '<si><t>x</t></si><si><r><t>two </t></r><r><t xml:space="preserve">parts</t></r><rPh><t>no</t></rPh></si>',
+      styles: '<numFmts><numFmt numFmtId="170" formatCode="dd&quot;.&quot;mm"/><numFmt numFmtId="171" formatCode="[&gt;100]#,##0&quot; days&quot;"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs>',
+    });
+    expect(await readSpreadsheet(file())).toEqual([
+      ["Customer", "Title", null, null, null], [null, null, null, null, null],
+      ["R&D \u20ac", null, "2025-12-09", "2025-12-09", 46000], ["two parts", "yes", "made", "#REF!", 1500],
+    ]);
+    expect((await readSpreadsheet(file('<workbookPr date1904="1"/>')))[2]![2]).toBe("2029-12-10");
   });
 
   it("needs the customer and title columns", async () => {
@@ -156,17 +170,13 @@ describe("files that are refused", () => {
     expect(await rowsIn()).toMatchObject({ jobs: 0 });
   });
 
-  it("stops taking files once the sheets of all visitors fill the demo", async () => {
+  it("counts what a file unpacks to in the demo, not its size", async () => {
     app.config.demo = true;
-    const small = "Customer;Title\nA;B";
-    // Random text, because the database compresses what repeats.
-    const fill = (bytes: number) => app.db.execute(sql`insert into imports (file_name, sheet, header_row, uploaded_by)
-      select 'big.csv', jsonb_build_array(jsonb_build_array((select string_agg(md5(random()::text), '') from generate_series(1, ${Math.ceil(bytes / 32)}::int)))), 0, (select id from users limit 1)`);
-    for (let i = 0; i < 4; i++) await fill(DEMO_SHEET_BYTES / 5);
-    expect((await app.upload("/api/imports", office, "a.csv", small)).status).toBe(200);
-    await fill(DEMO_SHEET_BYTES / 4);
-    expect(await answer(app.upload("/api/imports", office, "b.csv", small))).toBe("429 demo_limit");
-    app.config.demo = false;
-    expect((await app.upload("/api/imports", office, "c.csv", small)).status).toBe(200);
+    const visitor = (await app.post("/api/session/view-as", { role: "office" })).headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const rows = HEAD + Array.from({ length: 1_800 }, (_, i) => `<row r="${i + 2}"><c r="A${i + 2}" t="s"><v>0</v></c></row>`).join("");
+    const file = book({ rows, shared: `<si><t>${"y".repeat(5_000)}</t></si>` });
+    expect(file.length).toBeLessThan(50_000);
+    expect(await answer(app.upload("/api/imports", visitor, "a.xlsx", file))).toBe("200 ok");
+    expect(await answer(app.upload("/api/imports", visitor, "b.xlsx", file))).toBe("429 demo_limit");
   });
 });

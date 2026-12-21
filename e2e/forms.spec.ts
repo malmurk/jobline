@@ -1,8 +1,11 @@
 // The forms around the main story: two people on one quote and one customer, corrections, settings and accounts.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-async function person(browser: Browser, role: "Owner" | "Office"): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+/** Every visitor has a copy of the demo. A colleague has a browser of their own and works in the same copy. */
+async function person(browser: Browser, role: "Owner" | "Office", colleague?: Page): Promise<Page> {
+  const context = await browser.newContext();
+  if (colleague) await context.addCookies((await colleague.context().cookies()).filter((c) => c.name === "jobline_visitor"));
+  const page = await context.newPage();
   await page.goto("/sign-in");
   await page.getByRole("button", { name: role }).click();
   await expect(page.getByRole("heading", { name: "Board", level: 1 })).toBeVisible();
@@ -23,7 +26,8 @@ async function jobWithQuote(page: Page, customer: string, price: string) {
 const row = (page: Page, name: string) => page.getByRole("row").filter({ hasText: name }).first();
 
 test("two people edit one quote, and Escape does not throw the choice away", async ({ browser }) => {
-  const [owner, office] = [await person(browser, "Owner"), await person(browser, "Office")];
+  const owner = await person(browser, "Owner");
+  const office = await person(browser, "Office", owner);
   await jobWithQuote(office, "Quote Conflict Cafe", "100");
   await office.getByRole("button", { name: "Save draft" }).click();
   await expect(office.getByText("Saved.")).toBeVisible();
@@ -56,7 +60,8 @@ test("two people edit one quote, and Escape does not throw the choice away", asy
 });
 
 test("two people edit one customer", async ({ browser }) => {
-  const [owner, office] = [await person(browser, "Owner"), await person(browser, "Office")];
+  const owner = await person(browser, "Owner");
+  const office = await person(browser, "Office", owner);
   await jobWithQuote(office, "Customer Conflict Cafe", "10");
   for (const page of [owner, office]) {
     await page.goto("/customers?search=customer+conflict");
@@ -130,7 +135,9 @@ test("settings are kept, and an account works until it is switched off", async (
   const account = page.getByRole("listitem").filter({ hasText: "greta@fernhollow.example" });
   await expect(account).toBeVisible();
   const signIn = async (password: string) => {
-    const visitor = await playwright.request.newContext({ baseURL: baseURL!, extraHTTPHeaders: { origin: baseURL! } });
+    // Another browser in the same copy of the demo.
+    const copy = (await page.context().cookies()).find((c) => c.name === "jobline_visitor")!;
+    const visitor = await playwright.request.newContext({ baseURL: baseURL!, extraHTTPHeaders: { origin: baseURL!, cookie: `jobline_visitor=${copy.value}` } });
     return (await visitor.post("/api/session", { data: { email: "greta@fernhollow.example", password } })).status();
   };
   expect(await signIn("a long first one")).toBe(200);

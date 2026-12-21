@@ -11,7 +11,7 @@ export default async function ImportPage() {
     <>
       <div className="page-head"><h1>Import a spreadsheet</h1></div>
       {me.demo && <p className="sample">No file at hand? Take the messy sample: <a href="/api/sample?type=xlsx" download>XLSX</a> or <a href="/api/sample?type=csv" download>CSV</a>.</p>}
-      <ImportWizard currency={me.currency} />
+      <ImportWizard currency={me.currency} demo={me.demo} />
     </>
   );
 }

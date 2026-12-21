@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, run, upload, useTask, type Json } from "@/client/api";
-import { formatDay, formText, rateToText, textToRate } from "@/client/format";
+import { countOf, formatDay, formText, rateToText, textToRate } from "@/client/format";
 import { formatMoney } from "@/domain/money";
 import type { ImportField, Mapping } from "@/domain/import/preview";
 import { STAGE_LABELS } from "@/domain/stages";
@@ -20,7 +20,7 @@ const FIELD_NAMES: Record<ImportField, string> = {
 };
 const PAGE = 50;
 
-export function ImportWizard({ currency }: { currency: string }) {
+export function ImportWizard({ currency, demo }: { currency: string; demo: boolean }) {
   const [file, setFile] = useState<Upload | null>(null);
   const { busy, error, start } = useTask();
   if (file) return <Check key={file.importId} file={file} currency={currency} onAgain={() => setFile(null)} />;
@@ -30,11 +30,21 @@ export function ImportWizard({ currency }: { currency: string }) {
       const chosen = new FormData(e.currentTarget).get("file");
       if (chosen instanceof File) void start(() => upload<Upload>("/api/imports", chosen), setFile);
     }}>
-      <Field label="Spreadsheet, XLSX or CSV" hint="Up to 5 MB and 5,000 rows. Nothing is saved until you have checked it."><input name="file" type="file" accept=".xlsx,.csv" required /></Field>
+      <Field label="Spreadsheet, XLSX or CSV" hint={`Up to 5 MB and 5,000 rows. No job is made until you have checked the file.${demo ? " Only you can see it, and it is deleted with your copy of the demo." : ""}`}><input name="file" type="file" accept=".xlsx,.csv" required /></Field>
       <button className="btn main big" disabled={busy}>{busy ? "Reading the file" : "Upload and check"}</button>
       <Problem error={error} />
     </form>
   );
+}
+
+/** What keeps the import button off, in words. Empty when nothing does. */
+function stillToDo({ blocked, unansweredCustomers: names, ready }: Preview["counts"]): string {
+  const todo = [
+    ...(blocked ? [`fix or skip ${countOf(blocked, "row")}`] : []),
+    ...(names ? [`answer ${countOf(names, "name question")}`] : []),
+  ].join(" and ");
+  if (todo) return `${todo[0]!.toUpperCase()}${todo.slice(1)}, then import.`;
+  return ready === 0 ? "There is no new job in this file." : "";
 }
 
 function Check({ file, currency, onAgain }: { file: Upload; currency: string; onAgain: () => void }) {
@@ -82,13 +92,16 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
       {preview && counts && (
         <div className="import-bar" aria-busy={!upToDate}>
           <p role="status">
-            <span data-tone="ready"><b>{counts.ready}</b> ready</span>, <span data-tone={counts.blocked ? "error" : undefined}><b>{counts.blocked}</b> to fix</span>,{" "}
-            <span data-tone={counts.warnings ? "warning" : undefined}><b>{counts.warnings}</b> to look at</span>, <span><b>{counts.skipped}</b> skipped</span>,{" "}
-            <span><b>{counts.alreadyImported}</b> already imported</span>, <span><b>{counts.blank}</b> blank</span>.
+            {/* Every row of the file is in exactly one of these, so they add up. */}
+            <span data-tone="ready"><b>{counts.ready}</b> ready{counts.worthALook > 0 && ` (${counts.worthALook} worth a look)`}</span>, <span data-tone={counts.blocked ? "error" : undefined}><b>{counts.blocked}</b> to fix</span>
+            {counts.skipped > 0 && <>, <span><b>{counts.skipped}</b> skipped</span></>}
+            {counts.alreadyImported > 0 && <>, <span><b>{counts.alreadyImported}</b> already imported</span></>}
+            {counts.blank > 0 && <>, <span><b>{counts.blank}</b> blank</span></>}.
           </p>
           <div className="actions">
+            <p id="import-why" className="why">{stillToDo(counts)}</p>
             <button type="button" className="btn" onClick={onAgain}>Choose another file</button>
-            <button type="button" className="btn main" disabled={busy || !upToDate || counts.blocked > 0 || counts.unansweredCustomers > 0 || counts.ready === 0} onClick={() => void start(() => run("imports.commit", { importId: file.importId, ...options }), setResult)}>
+            <button type="button" className="btn main" aria-describedby="import-why" disabled={busy || !upToDate || counts.blocked > 0 || counts.unansweredCustomers > 0 || counts.ready === 0} onClick={() => void start(() => run("imports.commit", { importId: file.importId, ...options }), setResult)}>
               Import {counts.ready} jobs
             </button>
           </div>
@@ -98,6 +111,7 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
 
       <div className="import-cols">
         <div>
+          {counts && counts.namesNotCompared > 0 && <p className="hint">This file has too many names that look alike to compare them all. {counts.namesNotCompared} were not checked for typing mistakes.</p>}
           {preview && preview.questions.length > 0 && (
             <section aria-labelledby="names" className="panel">
               <h2 id="names">Names that look alike</h2>

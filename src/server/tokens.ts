@@ -7,6 +7,10 @@ export const newToken = (): string => randomBytes(32).toString("base64url");
 const sign = (secret: string, body: string): Buffer =>
   createHmac("sha256", secret).update(`quote-approval:${body}`).digest();
 
+/** Marks a browser in which this person has signed in before. */
+export const deviceSignature = (secret: string, email: string, name: string): Buffer =>
+  createHmac("sha256", secret).update(`known-device:${name}:${email}`).digest();
+
 /** The link a customer gets: quote id and expiry, signed. Nothing about it is stored. */
 export function makeApprovalToken(secret: string, quoteId: string, expiresAt: Date): string {
   const body = Buffer.from(JSON.stringify({ q: quoteId, e: expiresAt.getTime() })).toString("base64url");

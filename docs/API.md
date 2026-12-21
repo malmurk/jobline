@@ -172,7 +172,7 @@ Save a draft quote. `lockVersion` works like the job version: a second save on a
 
 Who: owner, office. Changes data.
 
-Errors: `not_found`, `changed_by_someone_else`, `quote_not_draft`, `amount_too_large`.
+Errors: `not_found`, `changed_by_someone_else`, `quote_not_draft`, `amount_too_large`, `quote_date_too_far`.
 
 | Field | Needed | Value |
 |---|---|---|

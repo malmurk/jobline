@@ -3,10 +3,9 @@ import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEMO_UPLOAD_BYTES, DEMO_WRITES } from "@/server/actions";
+import { DEMO_BYTES, DEMO_WRITES } from "@/server/actions";
 import { readConfig } from "@/server/config";
-import { demoUsage, sessions } from "@/server/db/schema";
-import { resetDemoIfDue } from "@/server/start";
+import { demoUsage, loginAttempts, sessions } from "@/server/db/schema";
 import { answer, App, NOW, ORIGIN, pgliteApp } from "./helpers/app";
 
 const PASSWORD = "correct horse battery";
@@ -51,12 +50,19 @@ describe("sessions", () => {
     expect(await answer(signIn("owner@test.example", ""))).toBe("401 wrong_login"); // an account without a password
   });
 
-  it("stops guessing after 10 tries in 15 minutes, also with the right password", async () => {
+  it("stops guessing after 10 tries from one address and 100 from all together, also with the right password", async () => {
     await app.do("owner", "users.create", { email: "guess@test.example", name: "G", role: "crew", password: PASSWORD });
-    for (let i = 0; i < 10; i++) expect(await answer(signIn("guess@test.example", `guess ${i}`))).toBe("401 wrong_login");
-    expect(await answer(signIn("GUESS@test.example", PASSWORD))).toBe("429 too_many_attempts");
+    app.config.trustProxy = true;
+    const from = (address: string) => ({ "x-forwarded-for": address });
+    for (let i = 0; i < 10; i++) expect(await answer(signIn("guess@test.example", `guess ${i}`, from("192.0.2.1")))).toBe("401 wrong_login");
+    expect(await answer(signIn("GUESS@test.example", PASSWORD, from("192.0.2.1")))).toBe("429 too_many_attempts");
+    // 90 more, each from an address of its own.
+    await app.db.insert(loginAttempts).values(Array.from({ length: 90 }, () => ({ key: "email:guess@test.example", at: NOW })));
+    expect(await answer(signIn("guess@test.example", PASSWORD, from("192.0.2.2")))).toBe("429 too_many_attempts");
+    later(14); // refused tries do not make the wait longer
+    expect(await answer(signIn("guess@test.example", PASSWORD, from("192.0.2.3")))).toBe("429 too_many_attempts");
     later(16);
-    expect(await answer(signIn("guess@test.example", PASSWORD))).toBe("200 ok");
+    expect(await answer(signIn("guess@test.example", PASSWORD, from("192.0.2.1")))).toBe("200 ok");
   });
 
   it("limits one address over many accounts behind a proxy, by the address the proxy added", async () => {
@@ -186,27 +192,9 @@ describe("the public demo", () => {
   it("caps the uploads of one visitor", async () => {
     const { cookie, visitorId } = await visit();
     const jobId = await app.job();
-    await app.db.insert(demoUsage).values({ visitorId, uploadBytes: DEMO_UPLOAD_BYTES - PDF.length });
+    await app.db.insert(demoUsage).values({ visitorId, uploadBytes: DEMO_BYTES - PDF.length });
     expect(await answer(app.upload(`/api/jobs/${jobId}/files`, cookie, "a.pdf", PDF))).toBe("200 ok");
     expect(await answer(app.upload(`/api/jobs/${jobId}/files`, cookie, "b.pdf", PDF))).toBe("429 demo_limit");
-  });
-
-  it("goes back to its first state after some hours, and visitors stay signed in", async () => {
-    const demo = await pgliteApp();
-    demo.config.demo = true;
-    await resetDemoIfDue(demo.db, 6, NOW);
-    const cookie = await demo.cookie("owner");
-    await demo.do("office", "jobs.create", { customer: { name: "Visitor" }, title: "Rude words" });
-    const total = async () => (await demo.do("owner", "jobs.list", {})).total;
-    expect(await total()).toBe(401);
-    expect(await resetDemoIfDue(demo.db, 6, new Date(NOW.getTime() + 5 * 3_600_000))).toEqual(NOW);
-    expect(await total()).toBe(401);
-    const at = new Date(NOW.getTime() + 6 * 3_600_000);
-    await Promise.all([resetDemoIfDue(demo.db, 6, at), resetDemoIfDue(demo.db, 6, at)]);
-    expect(await total()).toBe(400);
-    demo.now = at;
-    expect(await answer(demo.action("me", {}, cookie))).toBe("200 ok");
-    await demo.close();
   });
 });
 

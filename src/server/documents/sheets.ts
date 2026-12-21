@@ -1,77 +1,84 @@
-import { parse } from "csv-parse/sync";
-import { readSheet } from "read-excel-file/node";
+import { spawn } from "node:child_process";
+import path from "node:path";
 import writeXlsxFile, { type Row } from "write-excel-file/node";
-import { text, type RawCell } from "@/domain/import/cells";
+import type { RawCell } from "@/domain/import/cells";
 import { AppError } from "../errors";
 
 export const MAX_SHEET_BYTES = 5 * 1024 * 1024;
 export const MAX_SHEET_ROWS = 5_000;
 const MAX_COLUMNS = 60;
-const MAX_CELL = 5_000;
-const MAX_UNZIPPED = 60 * 1024 * 1024;
 
-const unreadable = () => new AppError(415, "sheet_unreadable", "This file could not be read. Save it as XLSX or CSV and try again.");
-
-/** Adds up the unpacked sizes from the zip directory, so a zip bomb is refused before it is unpacked. */
-export function unzippedSize(bytes: Uint8Array): number {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = bytes.length - 22;
-  const stop = Math.max(0, end - 65_535);
-  while (end >= stop && view.getUint32(end, true) !== 0x06054b50) end -= 1;
-  if (end < stop || end < 0) throw unreadable();
-  const entries = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  let total = 0;
-  for (let i = 0; i < entries; i++) {
-    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) throw unreadable();
-    total += view.getUint32(at + 24, true);
-    at += 46 + view.getUint16(at + 28, true) + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-  }
-  return total;
-}
-
-function decode(bytes: Uint8Array): string {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
-  }
-}
-
-function readCsv(bytes: Uint8Array): RawCell[][] {
-  const content = decode(bytes);
-  if (content.includes("\u0000")) throw unreadable();
-  const head = content.split(/\r?\n/, 10).join("\n");
-  const delimiter = [";", "\t", ","].map((d) => ({ d, n: head.split(d).length })).sort((a, b) => b.n - a.n)[0]!.d;
-  return parse(content, {
-    bom: true, delimiter, relax_column_count: true, relax_quotes: true, skip_empty_lines: false, to: MAX_SHEET_ROWS + 20,
-  }) as string[][];
-}
-
-export async function readSpreadsheet(bytes: Uint8Array): Promise<RawCell[][]> {
-  if (bytes.length > MAX_SHEET_BYTES) throw new AppError(413, "file_too_large", "A spreadsheet can be up to 5 MB.");
-  let rows: RawCell[][];
-  try {
-    if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-      if (unzippedSize(bytes) > MAX_UNZIPPED) throw new AppError(413, "file_too_large", "This spreadsheet is too large when unpacked.");
-      const sheet = await readSheet(Buffer.from(bytes));
-      rows = sheet.map((row) => row.map((c): RawCell =>
-        c === null || c === undefined ? null
-          : c instanceof Date ? c.toISOString().slice(0, 10)
-          : typeof c === "boolean" ? (c ? "yes" : "no")
-          : c));
-    } else rows = readCsv(bytes);
-  } catch (error) {
-    throw error instanceof AppError ? error : unreadable();
-  }
-  while (rows.length && rows.at(-1)!.every((c) => text(c) === "")) rows.pop();
-  if (rows.length < 2) throw new AppError(422, "sheet_empty", "This file has no rows under the header.");
+/** Counted on what is really in the file while it is read, in workers/sheet.mjs. */
+const LIMITS = {
   // The header and up to 10 lines above it do not count as job rows.
-  if (rows.length > MAX_SHEET_ROWS + 10) throw new AppError(413, "too_many_rows", `A file can have up to ${MAX_SHEET_ROWS} rows. Split it in two.`);
-  if (rows.some((r) => r.length > MAX_COLUMNS && r.slice(MAX_COLUMNS).some((c) => text(c) !== ""))) {
-    throw new AppError(413, "too_many_columns", `A file can have up to ${MAX_COLUMNS} columns.`);
+  rows: MAX_SHEET_ROWS + 10, columns: MAX_COLUMNS, cell: 5_000,
+  /** All cells together, in characters. A text shared by many cells counts for each of them. */
+  text: 10_000_000, unpacked: 40 * 1024 * 1024, cells: 1_000_000,
+};
+export const READER = { memoryMb: 256, ms: 6_000 };
+const MAX_ANSWER = 64 * 1024 * 1024;
+
+const refusals: Record<string, () => AppError> = {
+  rows: () => new AppError(413, "too_many_rows", `A file can have up to ${MAX_SHEET_ROWS} rows. Split it in two.`),
+  columns: () => new AppError(413, "too_many_columns", `A file can have up to ${MAX_COLUMNS} columns.`),
+  text: () => new AppError(413, "too_much_text", "This spreadsheet holds too much text. Take out what is not needed, or split it in two."),
+  unpacked: () => new AppError(413, "file_too_large", "This spreadsheet is too large when unpacked."),
+  unreadable: () => new AppError(415, "sheet_unreadable", "This file could not be read. Save it as XLSX or CSV and try again."),
+};
+
+/** One file is read at a time: the worst one takes about 300 MB, and a crowd of them must not add up. A normal file takes a tenth of a second. */
+let busy = false;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  if (!busy) busy = true;
+  else if (waiting.length >= 10) throw new AppError(429, "busy", "Many files are being read right now. Try again in a moment.");
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await task();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else busy = false;
   }
-  return rows.map((r) => r.slice(0, MAX_COLUMNS).map((c) => (typeof c === "string" ? c.slice(0, MAX_CELL + 1) : c)));
+}
+
+interface Answer {
+  rows?: RawCell[][];
+  refused?: string;
+}
+
+/** The file is read in a process of its own: running out of memory or time ends that process and not the server. */
+function readApart(bytes: Uint8Array, { memoryMb, ms }: typeof READER): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [`--max-old-space-size=${memoryMb}`, path.join(process.cwd(), "workers", "sheet.mjs"), JSON.stringify(LIMITS)], {
+      stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
+      // It gets none of the settings, so no secret either. Windows needs this one name to start a program.
+      env: { NODE_ENV: "production", ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+    });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const timer = setTimeout(() => child.kill("SIGKILL"), ms);
+    child.stdout.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_ANSWER) child.kill("SIGKILL");
+      else chunks.push(chunk);
+    });
+    child.on("error", (error) => { clearTimeout(timer); reject(error); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? JSON.parse(Buffer.concat(chunks).toString("utf8")) as Answer : { refused: "unreadable" });
+    });
+    child.stdin.on("error", () => undefined); // it may be gone before it has read everything
+    child.stdin.end(bytes);
+  });
+}
+
+export async function readSpreadsheet(bytes: Uint8Array, limits = READER): Promise<RawCell[][]> {
+  if (bytes.length > MAX_SHEET_BYTES) throw new AppError(413, "file_too_large", "A spreadsheet can be up to 5 MB.");
+  const { rows, refused } = await inTurn(() => readApart(bytes, limits));
+  if (!rows) throw (refusals[refused ?? ""] ?? refusals.unreadable!)();
+  if (rows.length < 2) throw new AppError(422, "sheet_empty", "This file has no rows under the header.");
+  return rows;
 }
 
 /** A cell starting with one of these can run as a formula in a spreadsheet program. */

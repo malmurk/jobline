@@ -73,6 +73,10 @@ interface PlannedInvoice {
   sequence: number;
 }
 
+/** Days late for the first live jobs of a stage: eight late jobs in every sixty, no two alike, at most two in a stage. */
+const LATE_BY: Partial<Record<Stage, readonly number[]>> = { enquiry: [2], quoted: [6, 1], approved: [4], in_production: [19, 3], ready: [12, 8] };
+const LATE_PER = 60;
+
 const LIVE_STAGES: Stage[] = ["enquiry", "enquiry", "quoted", "quoted", "approved", "in_production", "in_production", "in_production", "ready", "installed", "installed"];
 
 export async function seed(db: Db, size: SeedSize, now: Date): Promise<void> {
@@ -106,14 +110,21 @@ export async function seed(db: Db, size: SeedSize, now: Date): Promise<void> {
   const unique = [...new Map(clients.map((c) => [c.key, c])).values()];
 
   const total = size.live + size.closed;
+  const inStage = new Map<Stage, number>();
   const planned: PlannedInvoice[] = [];
   const plans = Array.from({ length: total }, (_, i) => {
     const isLive = i >= size.closed;
+    if (isLive && (i - size.closed) % LATE_PER === 0) inStage.clear();
     const stage: Stage = isLive ? LIVE_STAGES[(i - size.closed) % LIVE_STAGES.length]! : "closed";
     const lost = !isLive && dice.chance(9);
-    const age = isLive ? dice.between(stage === "enquiry" ? 0 : 6, stage === "installed" ? 75 : 32) : Math.round(((size.closed - i) / size.closed) * (size.days - 45)) + 40;
+    const usualAge = isLive ? dice.between(stage === "enquiry" ? 0 : 6, stage === "installed" ? 75 : 32) : Math.round(((size.closed - i) / size.closed) * (size.days - 45)) + 40;
+    const nth = inStage.get(stage) ?? 0;
+    inStage.set(stage, nth + 1);
+    const daysLate = isLive ? LATE_BY[stage]?.[nth] : undefined;
+    // A late job was promised at least a week after it was ordered.
+    const age = daysLate === undefined ? usualAge : Math.max(usualAge, daysLate + 7);
     const orderedOn = addDays(today, -age);
-    const dueOn = isLive && stage !== "installed" ? addDays(today, dice.between(-6, 24)) : addDays(orderedOn, dice.between(10, 30));
+    const dueOn = isLive && stage !== "installed" ? addDays(today, daysLate === undefined ? dice.between(0, 24) : -daysLate) : addDays(orderedOn, dice.between(10, 30));
     const work = dice.pick(WORK);
     const client = dice.pick(unique);
     const roundTo = (milli: number, step: number) => Math.max(step, Math.round(milli / step) * step);

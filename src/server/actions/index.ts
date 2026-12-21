@@ -6,6 +6,7 @@ import type { Db } from "../db/client";
 import { demoUsage, settings } from "../db/schema";
 import { removeFile } from "../documents/files";
 import { AppError, postgresCode } from "../errors";
+import { readApprovalToken } from "../tokens";
 import type { Actor, Context, PublicAction, PublicContext, StaffAction } from "./define";
 import * as imports from "./imports";
 import * as invoices from "./invoices";
@@ -64,10 +65,13 @@ export interface Caller {
   /** Demo visitor behind the call, also when nobody is signed in. */
   visitorId?: string | null;
   now: Date;
+  /** Demo only: false once the disk space for all visitors is used up. */
+  hasRoom?: () => Promise<boolean>;
 }
 
 export const DEMO_WRITES = 300;
-export const DEMO_UPLOAD_BYTES = 15 * 1024 * 1024;
+/** Everything a visitor sends or stores, also what was changed or removed again: that takes space as well. */
+export const DEMO_BYTES = 15 * 1024 * 1024;
 
 async function publicContext({ db, config, now }: Caller): Promise<PublicContext> {
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
@@ -83,15 +87,15 @@ export async function staffContext(caller: Caller): Promise<Context> {
 export { publicContext };
 
 /** The public demo gives each visitor a limited number of changes. */
-export async function countDemoUse({ db, config, actor, visitorId }: Caller, uploadBytes = 0): Promise<void> {
+export async function countDemoUse({ db, config, actor, visitorId, hasRoom }: Caller, uploadBytes = 0, id = actor?.visitorId ?? visitorId ?? "unknown"): Promise<void> {
   if (!config.demo) return;
-  const id = actor?.visitorId ?? visitorId ?? "unknown";
+  if (hasRoom && !(await hasRoom())) throw new AppError(429, "demo_limit", "The demo is full. Try again in an hour.");
   const [row] = await db.insert(demoUsage).values({ visitorId: id, writes: 1, uploadBytes })
     .onConflictDoUpdate({
       target: demoUsage.visitorId,
       set: { writes: sql`${demoUsage.writes} + 1`, uploadBytes: sql`${demoUsage.uploadBytes} + ${uploadBytes}` },
     }).returning();
-  if (row!.writes > DEMO_WRITES || row!.uploadBytes > DEMO_UPLOAD_BYTES) {
+  if (row!.writes > DEMO_WRITES || row!.uploadBytes > DEMO_BYTES) {
     throw new AppError(429, "demo_limit", "You have used up the changes for one demo visit. The demo resets by itself in a few hours.");
   }
 }
@@ -108,7 +112,11 @@ export async function runAction(name: string, input: unknown, caller: Caller): P
   if (!parsed.success) {
     throw new AppError(422, "invalid_input", "Some fields are not right.", parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })));
   }
-  if (action.writes) await countDemoUse(caller);
+  if (action.writes && caller.config.demo) {
+    // A customer has no session. The link is checked first and then counted by its quote, so made-up links use up nothing.
+    const quote = action.roles === "public" ? `quote:${readApprovalToken(caller.config.secret, (parsed.data as { token: string }).token, caller.now)}` : undefined;
+    await countDemoUse(caller, JSON.stringify(parsed.data).length, quote);
+  }
   try {
     return action.roles === "public"
       ? await action.run(await publicContext(caller), parsed.data)

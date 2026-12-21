@@ -113,7 +113,7 @@ describe("two people, one job", () => {
 describe("import", () => {
   it("creates each job once when two people import the same file together", async () => {
     const bytes = new Uint8Array(readFileSync("samples/workshop-jobs.csv"));
-    const files = await Promise.all((["office", "office2"] as const).map(async (who) => ({ who, ...(await startImport(await staffContext(app.caller(who)), "jobs.csv", bytes)) })));
+    const files = await Promise.all((["office", "office2"] as const).map(async (who) => ({ who, ...(await startImport(await staffContext(app.caller(who)), "jobs.csv", bytes, async () => undefined)) })));
     const results = await Promise.all(files.map(({ who, importId, mapping }) =>
       app.do(who, "imports.commit", { importId, mapping, taxBp: 2000, ...(JSON.parse(readFileSync("samples/workshop-jobs.answers.json", "utf8")) as object) })));
     expect(results.map((r) => r.jobs).sort((a, b) => a - b)[0]).toBe(0);

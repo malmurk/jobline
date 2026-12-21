@@ -9,16 +9,20 @@ const [widths = "390,1280", folder = "docs/screens", only = ""] = process.argv.s
 const base = process.env.BASE_URL ?? "http://localhost:4310";
 const HEIGHTS = { 390: 844, 768: 1024, 1280: 800, 1440: 900, 1920: 1080 };
 mkdirSync(folder, { recursive: true });
-const browser = await chromium.launch(process.env.CI ? {} : { channel: "chrome" });
+const browser = await chromium.launch({ args: ["--lang=en-GB"], ...(process.env.CI ? {} : { channel: "chrome" }) });
 let bad = 0;
 
 /** One signed in person at one width. Two people are needed for the conflict. */
+let copy = null;
 async function person(width, role) {
-  const context = await browser.newContext({ baseURL: base, viewport: { width, height: HEIGHTS[width] ?? 900 }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ baseURL: base, locale: "en-GB", viewport: { width, height: HEIGHTS[width] ?? 900 }, reducedMotion: "reduce" });
+  // Everybody in the pictures works in the same copy of the demo.
+  if (copy) await context.addCookies([copy]);
   const page = await context.newPage();
   page.on("pageerror", (e) => { bad += 1; console.log(`BAD ${page.url()} ${e.message}`); });
   page.on("console", (m) => { if (m.type() === "error" && !/status of 4(04|09)/.test(m.text())) { bad += 1; console.log(`BAD ${page.url()} ${m.text()}`); } });
   if (role) await context.request.post("/api/session/view-as", { data: { role }, headers: { origin: base } });
+  copy ??= (await context.cookies()).find((c) => c.name === "jobline_visitor") ?? null;
   const act = async (name, data) => {
     const response = await context.request.post(`/api/actions/${name}`, { data, headers: { origin: base } });
     if (!response.ok()) throw new Error(`${name}: ${response.status()} ${await response.text()}`);
@@ -41,6 +45,7 @@ for (const conflict of [false, true]) for (const width of widths.split(",").map(
   const go = async (page, name, address, fullPage) => { if (wanted(name)) { await page.goto(address, { waitUntil: "networkidle" }); await shoot(page, name, fullPage); } };
 
   const visitor = await person(width);
+  if (!copy) await person(width, "owner"); // makes the copy
   await go(visitor.page, "sign-in", "/sign-in", false);
   await go(visitor.page, "approval-dead-link", "/q/made-up", false);
 
@@ -69,6 +74,7 @@ for (const conflict of [false, true]) for (const width of widths.split(",").map(
   await go(page, "job-new-enquiry", `/jobs/${enquiry.id}`);
   const sent = (await jobs({ stage: "quoted" }))[0];
   const quote = (await act("jobs.get", { jobId: sent.id })).office.quotes.find((q) => q.status === "sent");
+  await visitor.context.addCookies([copy]);
   await go(visitor.page, "approval", (await act("quotes.link", { quoteId: quote.id })).path);
 
   if (wanted("import")) {

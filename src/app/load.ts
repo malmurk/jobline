@@ -1,6 +1,7 @@
 // Data for server pages. Pages call the same actions as the browser, so the same rules hold.
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 import { call, type ActionInput, type ActionName, type ActionResult } from "@/server/actions";
 import { uuid } from "@/server/actions/define";
@@ -8,10 +9,16 @@ import { AppError } from "@/server/errors";
 import { callerFrom } from "@/server/http";
 import { getServer } from "@/server/start";
 
-/** One look at the session per page, however many actions the page calls. */
-export const caller = cache(async () => callerFrom(await getServer(), new Headers(await headers())));
+/** A build tries out every page. Waiting for a real request first keeps it away from the database. */
+const server = async () => {
+  await connection();
+  return getServer();
+};
 
-export const isDemo = async () => (await getServer()).config.demo;
+/** One look at the session per page, however many actions the page calls. */
+export const caller = cache(async () => callerFrom(await server(), new Headers(await headers())));
+
+export const isDemo = async () => (await server()).config.demo;
 
 export async function load<N extends ActionName>(name: N, input: ActionInput<N>): Promise<ActionResult<N>> {
   const who = await caller();

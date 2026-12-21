@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { seesMoney } from "@/domain/roles";
 import { OFFICE, staff, uuid, type Context } from "../actions/define";
@@ -7,7 +7,6 @@ import { AppError, notFound } from "../errors";
 import { addEvent, findJob } from "../jobs/store";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const DEMO_TOTAL_BYTES = 200 * 1024 * 1024;
 
 const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
 
@@ -24,15 +23,11 @@ export const cleanFileName = (name: string): string =>
   name.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f"<>:|?*]/g, "").trim().slice(-150) || "file";
 
 export async function addFile(context: Context, input: { jobId: string; name: string; bytes: Uint8Array; officeOnly: boolean }) {
-  const { db, actor, now, config } = context;
+  const { db, actor, now } = context;
   await findJob(db, actor, input.jobId);
   if (input.bytes.length > MAX_FILE_BYTES) throw new AppError(413, "file_too_large", "A file can be up to 5 MB.");
   const mime = sniffType(input.bytes);
   if (!mime) throw new AppError(415, "file_type", "Only PDF, PNG, JPEG and WebP files can be added.");
-  if (config.demo) {
-    const [used] = await db.select({ bytes: sql`coalesce(sum(${files.size}), 0)`.mapWith(Number) }).from(files);
-    if (used!.bytes + input.bytes.length > DEMO_TOTAL_BYTES) throw new AppError(429, "demo_limit", "The demo is full. It resets by itself in a few hours.");
-  }
   const officeOnly = seesMoney(actor.role) && input.officeOnly;
   const name = cleanFileName(input.name);
   return db.transaction(async (tx) => {

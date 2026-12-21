@@ -17,7 +17,7 @@ npm install
 npm run demo
 ```
 
-Open http://localhost:4310 and pick Owner, Office or Crew. The first start builds the app and takes a minute or two. Data is kept in `.data/demo`; `npm run demo -- --fresh` starts again.
+Open http://localhost:4310 and pick Owner, Office or Crew. The first start builds the app and takes a minute or two. Data is kept in `.data/demo-copies` and is new at every start.
 
 | Command | What it does |
 |---|---|
@@ -26,6 +26,7 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 | `npm run e2e` | The story in a real browser, on its own port and database. Uses the Chrome that is installed |
 | `npm run prove` | Takes each protection out of the code in turn and checks that its test fails. Writes `docs/TRAPS.md` |
 | `npm run perf` | Fills a database with 20,000 jobs and times the main screens. Writes `docs/PERFORMANCE.md` |
+| `node scripts/demo-load.mjs` | Lets 30 visitors into the built demo at once and measures memory and disk. Writes `docs/DEMO.md` |
 | `npm run docs:api` | Writes `docs/API.md` from the code |
 | `node scripts/shots.mjs` | On a running demo: photographs every screen at 390 and 1280 px into `docs/screens` |
 | `node scripts/lighthouse.mjs` | On a running demo: measures six screens. Writes `docs/LIGHTHOUSE.md` |
@@ -33,8 +34,8 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 ## What to try
 
 1. **Import.** Download the messy sample on the Import page and upload it. It has mixed date formats, `1.200,50` next to `1,200.50`, customers with typos, blank rows and merged status words. Each problem cell is marked. Import the same file again: nothing new appears.
-2. **Quote to paid.** Write a quote, open the approval link in another browser, approve it, issue the deposit invoice in one click, record a part payment.
-3. **Two people, one job.** Open a job in two browsers, change the title in both and save both. The second person sees both versions field by field and chooses.
+2. **Quote to paid.** Write a quote, open the approval link in a new tab, approve it as the customer, issue the deposit invoice in one click, record a part payment.
+3. **Two people, one job.** Open a job in two tabs, change the title in both and save both. The second person sees both versions field by field and chooses.
 4. **Crew.** Switch to Crew. There is no price anywhere, in the pages, the API answers, the PDFs or the exports.
 
 ## Rules it keeps
@@ -51,14 +52,16 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 ## Security
 
 - Every action checks the role on the server, and every record is checked too, so a guessed id gives the same "not found" as one that does not exist.
-- Sessions are random tokens in an HttpOnly, SameSite cookie, Secure in production. Only a hash is stored. Passwords use scrypt. Sign in stops after 10 tries in 15 minutes.
+- Sessions are random tokens in an HttpOnly, SameSite cookie, Secure in production. Only a hash is stored. Passwords use scrypt. Sign in stops after 10 tries in 15 minutes from one address and 100 from all together. A browser the person has signed in with before keeps 10 tries of its own, so a stranger who guesses cannot lock the owner out of it.
 - Requests that change something must come from the application's own address.
 - The Content-Security-Policy allows no script without the nonce of that page, and no inline styles. Next.js puts its page data in script tags; those carry the nonce.
 - Files are recognised by their content and always offered as a download. Exports put a quote mark in front of cells that a spreadsheet program could run as a formula.
-- Approval links are signed and expire. The demo resets itself, sends no mail and limits what one visitor can change.
-- `npm audit` on 2026-12-21: 0 vulnerabilities. One override lifts an old esbuild under drizzle-kit.
+- Uploaded spreadsheets are read in a separate process with a limit on memory and time. Rows, cells, text and unpacked size are counted while reading; what the file says about itself is not used.
+- Approval links are signed, last a year at most, and end when the job is closed as lost.
+- In the public demo every visitor works in a copy of the demo company that nobody else can see, and that is deleted after two hours without use. An approval link opens only in the browser that made it. `docs/DEMO.md` has the measurements. The demo sends no mail, and it refuses to start on a database it did not make.
+- `npm audit` on 2026-12-22: 0 vulnerabilities. One override lifts an old esbuild under drizzle-kit.
 
-Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. The demo limit is counted per browser cookie, so a visitor who clears cookies gets a new one; stored files and import sheets also have a limit for all visitors together.
+Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. A visitor who clears cookies gets a new copy of the demo; the number of copies and the disk space for all of them together have a limit. While somebody guesses at an account more than 100 times in 15 minutes, its owner can sign in only with a browser used before. A sent link has no button of its own to take it back: close the job as lost, or send a newer version, which can still be read but not approved.
 
 ## Speed
 
@@ -66,11 +69,11 @@ Known limits: a price typed into a title, a note or a file name can be read by c
 
 | Screen | p50 | p95 |
 |---|---|---|
-| Board, all four reads of the page | 69 ms | 83 ms |
-| Jobs, page 300 | 24 ms | 34 ms |
-| Board, search | 15 ms | 18 ms |
-| Job page | 5 ms | 7 ms |
-| Money | 22 ms | 30 ms |
+| Board, all four reads of the page | 59 ms | 81 ms |
+| Jobs, page 300 | 18 ms | 19 ms |
+| Board, search | 11 ms | 13 ms |
+| Job page | 5 ms | 6 ms |
+| Money | 23 ms | 32 ms |
 
 Exporting all 20,000 jobs to XLSX takes about 2 seconds.
 
@@ -85,6 +88,7 @@ Pictures of every screen are in `docs/screens`, at 390 and 1280 px. `docs/LIGHTH
 - `src/domain`: the rules, without framework or database. Money, quotes, ledger, stages, conflicts, reading messy cells.
 - `src/server`: the database, the actions, the API, PDFs and spreadsheets. `actions/index.ts` is the one way in: role, input, then the action.
 - `src/app`: pages. They load data through the same actions and hand it to views.
+- `workers`: the reader of uploaded spreadsheets, a process of its own.
 - `src/client`: how the browser calls the server. No markup.
 - `src/views`: what is on the screen. No fetching rules, no business rules.
 - `src/styles`: three plain stylesheets: the shared parts, the board, the other pages.
@@ -98,18 +102,20 @@ Pictures of every screen are in `docs/screens`, at 390 and 1280 px. `docs/LIGHTH
 | @electric-sql/pglite | PostgreSQL inside the process, so a local run needs no server |
 | pg | The same database on a real server |
 | zod | Checks every input at the boundary |
-| csv-parse, read-excel-file, write-excel-file | Reading and writing spreadsheets |
+| csv-parse, write-excel-file | Reading CSV and writing XLSX. XLSX is read by `workers/sheet.mjs` |
 | pdfkit | Quotes, invoices and job sheets |
 
-For development: typescript, tsx, vitest, @playwright/test, drizzle-kit, embedded-postgres and types.
+For development: typescript, tsx, vitest, @playwright/test, drizzle-kit, embedded-postgres, types, and fflate with read-excel-file to make and check spreadsheets in the tests.
 
 ## Put it on a server
 
 Copy the names from `.env.example`. `APP_ORIGIN` and `APP_SECRET` are required, and `DATABASE_URL` for PostgreSQL. The first start creates the owner from `OWNER_EMAIL` and `OWNER_PASSWORD`.
 
+Set `TRUST_PROXY=1` when the proxy in front adds `X-Forwarded-For`. Without it the application cannot tell addresses apart: guesses at passwords are then limited per account only, and the server says so when it starts. Never set it without such a proxy, because then anyone can invent an address.
+
 ```
 docker build -t jobline .
-docker run -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
+docker run --restart unless-stopped -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
 ```
 
 Put a proxy with HTTPS in front of it.

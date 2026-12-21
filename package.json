@@ -31,7 +31,6 @@
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "read-excel-file": "9.3.31",
     "write-excel-file": "4.1.21",
     "zod": "4.6.7"
   },
@@ -44,6 +43,8 @@
     "@types/react-dom": "19.3.0",
     "drizzle-kit": "0.31.11",
     "embedded-postgres": "19.0.0-beta.20",
+    "fflate": "0.8.4",
+    "read-excel-file": "9.3.31",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vitest": "5.1.2"

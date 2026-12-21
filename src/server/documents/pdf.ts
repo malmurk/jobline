@@ -5,6 +5,7 @@ import { formatMoney, formatQuantity, formatRate } from "@/domain/money";
 import { seesMoney } from "@/domain/roles";
 import { STAGE_LABELS } from "@/domain/stages";
 import { get as getJob } from "../actions/jobs";
+import { publicView } from "../actions/quotes";
 import type { Context, PublicContext } from "../actions/define";
 import { customers, invoices, jobs } from "../db/schema";
 import { AppError, notFound } from "../errors";
@@ -146,8 +147,10 @@ export async function quotePdf(context: Context, quoteId: string): Promise<PdfFi
   return quoteFile(context, quoteId);
 }
 
-export const publicQuotePdf = (context: PublicContext, token: string): Promise<PdfFile> =>
-  quoteFile(context, readApprovalToken(context.config.secret, token, context.now));
+export async function publicQuotePdf(context: PublicContext, token: string): Promise<PdfFile> {
+  await publicView.run(context, { token }); // the same rules as the page
+  return quoteFile(context, readApprovalToken(context.config.secret, token, context.now));
+}
 
 export async function invoicePdf(context: Context, invoiceId: string): Promise<PdfFile> {
   officeOnly(context);

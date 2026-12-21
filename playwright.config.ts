@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: "node scripts/demo.mjs --fresh",
     url: `http://localhost:${PORT}/api/health`,
-    env: { PORT: String(PORT), DATA_DIR: ".data/e2e" },
+    env: { PORT: String(PORT), DATA_DIR: ".data/e2e-copies" },
     timeout: 300_000,
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },

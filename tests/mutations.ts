@@ -114,11 +114,6 @@ export const mutations: Mutation[] = [
     edits: one("src/server/actions/imports.ts", "preview.rows.filter((_, i) => !existing.has(keys[i]!))", "preview.rows.map((r) => ({ ...r, occurrence: r.occurrence + Math.floor(Math.random() * 1e9) }))"),
   },
   {
-    name: "import-no-row-limit", trap: IMPORT, removed: "The limit on rows",
-    test: "tests/import.test.ts", title: "has limits on rows",
-    edits: one("src/server/documents/sheets.ts", "if (rows.length > MAX_SHEET_ROWS + 10) throw", "if (false) throw"),
-  },
-  {
     name: "move-blind", trap: MOVE, removed: "A move says which stage the person saw",
     test: "tests/concurrency.test.ts", title: "lets one move win",
     edits: one("src/server/actions/jobs.ts", "if (job.stage !== input.from) {", "if (false) {"),
@@ -139,11 +134,6 @@ export const mutations: Mutation[] = [
     edits: one("src/server/http.ts", `if (route.method !== "GET") refuseOtherSites(request, server.config);`, ""),
   },
   {
-    name: "guess-passwords", trap: "Login rate limit", removed: "The limit on tries",
-    test: "tests/http.test.ts", title: "stops guessing after 10 tries",
-    edits: one("src/server/session.ts", "if (row!.n > limit) {", "if (false) {"),
-  },
-  {
     name: "cookie-for-scripts", trap: "Session cookies", removed: "HttpOnly on the session cookie",
     test: "tests/http.test.ts", title: "sets a cookie scripts cannot read",
     edits: one("src/server/http.ts", "Path=/; HttpOnly; SameSite=Lax", "Path=/; SameSite=Lax"),
@@ -159,24 +149,79 @@ export const mutations: Mutation[] = [
     edits: one("src/server/documents/files.ts", "const mime = sniffType(input.bytes);", `const mime = sniffType(input.bytes) ?? "text/html";`),
   },
   {
-    name: "zip-bomb", trap: "Upload size limits", removed: "The unpacked size is checked first",
-    test: "tests/import.test.ts", title: "refuses a zip bomb",
-    edits: one("src/server/documents/sheets.ts", "if (unzippedSize(bytes) > MAX_UNZIPPED) throw", "if (false) throw"),
-  },
-  {
     name: "demo-without-cap", trap: "Demo caps per visitor", removed: "The cap on changes and uploads",
     test: "tests/http.test.ts", title: "caps the",
-    edits: one("src/server/actions/index.ts", "if (row!.writes > DEMO_WRITES || row!.uploadBytes > DEMO_UPLOAD_BYTES) {", "if (false) {"),
-  },
-  {
-    name: "sheets-without-cap", trap: "Demo cap on import sheets for all visitors together", removed: "The cap on stored sheets",
-    test: "tests/import.test.ts", title: "once the sheets of all visitors fill the demo",
-    edits: one("src/server/actions/imports.ts", "if (used!.bytes >= DEMO_SHEET_BYTES) throw", "if (false) throw"),
+    edits: one("src/server/actions/index.ts", "if (row!.writes > DEMO_WRITES || row!.uploadBytes > DEMO_BYTES) {", "if (false) {"),
   },
   {
     name: "view-as-everywhere", trap: "Demo switcher in demo mode only", removed: "The demo mode check",
     test: "tests/http.test.ts", title: "has a View as switcher in demo mode only",
     edits: one("src/server/session.ts", `if (!config.demo) throw`, "if (false) throw"),
+  },
+  {
+    name: "guess-passwords", trap: "Login rate limit", removed: "The limit on tries",
+    test: "tests/http.test.ts", title: "stops guessing after 10 tries",
+    edits: one("src/server/session.ts", "if (row!.n > limit) {", "if (false) {"),
+  },
+  {
+    name: "lock-out-the-owner", trap: "A stranger locks an account", removed: "A browser the person has used before has tries of its own",
+    test: "tests/attacks.test.ts", title: "nor without one, in a browser",
+    edits: one("src/server/session.ts", "const known = knownDevice(secret, email, input.device);", "const known = null as string | null;"),
+  },
+  {
+    name: "forged-device", trap: "The way around the lock is not a way in", removed: "The signature on the cookie of a known browser",
+    test: "tests/attacks.test.ts", title: "nor without one, in a browser",
+    edits: one("src/server/session.ts", "deviceSignature(secret, email, name).equals(Buffer.from(signature, \"base64url\")) ?", "signature ?"),
+  },
+  {
+    name: "sheet-in-process-time", trap: "A spreadsheet that never ends", removed: "The time limit of the reader",
+    test: "tests/import.test.ts", title: "ends the reader and not the server",
+    edits: one("src/server/documents/sheets.ts", "setTimeout(() => child.kill(\"SIGKILL\"), ms)", "setTimeout(() => undefined, ms)"),
+  },
+  {
+    name: "sheet-in-process-memory", trap: "A spreadsheet that fills the memory", removed: "The memory limit of the reader",
+    test: "tests/import.test.ts", title: "ends the reader and not the server",
+    edits: one("src/server/documents/sheets.ts", "[`--max-old-space-size=${memoryMb}`, path", "[path"),
+  },
+  {
+    name: "names-without-limit", trap: "Names that look alike block the server", removed: "The limit on work for one file, and on the length of a name",
+    test: "tests/attacks.test.ts", title: "names that look alike",
+    edits: one("src/domain/import/customers.ts", "const WORK = 20_000_000;", "const WORK = 1e15;"),
+  },
+  {
+    name: "demo-on-real-data", trap: "Demo mode on a real database", removed: "The check for the mark the demo leaves",
+    test: "tests/attacks.test.ts", title: "refuses to start and deletes nothing",
+    edits: one("src/server/demo.ts", "    refuseOthers(folder);\n    const client", "    const client"),
+  },
+  {
+    name: "demo-shared", trap: "Demo visitors see each other", removed: "Every request goes to the visitor's own copy",
+    test: "tests/attacks.test.ts", title: "never see what another visitor",
+    edits: one("src/server/demo.ts", "const schema = newName();\n      await this.fill(schema, this.template.schema);", "const schema = this.template.schema;"),
+  },
+  {
+    name: "demo-schema-leak", trap: "Two copies in one database mix", removed: "Every call names its schema inside its own transaction",
+    test: "tests/demo.test.ts", title: "does not mix with another one",
+    edits: one("src/server/db/client.ts", "set local search_path to \"${name}\", public`);\n    return run(tx);\n  });\n  const view = { transaction: inside, query: (...call: Parameters<PGlite[\"query\"]>) => inside((tx) => tx.query(...call)) };", "set search_path to \"${name}\", public`);\n    return run(tx);\n  });\n  const view = { transaction: inside, query: (...call: Parameters<PGlite[\"query\"]>) => client.query(...call) };"),
+  },
+  {
+    name: "demo-size-of-changes", trap: "Disk filled by large changes", removed: "Changes are counted by their size",
+    test: "tests/attacks.test.ts", title: "run out of room",
+    edits: one("src/server/actions/index.ts", "await countDemoUse(caller, JSON.stringify(parsed.data).length, quote);", "await countDemoUse(caller, 0, quote);"),
+  },
+  {
+    name: "demo-disk", trap: "Disk filled by all visitors together", removed: "The limit on the database folder",
+    test: "tests/demo.test.ts", title: "once the disk space is used up",
+    edits: one("src/server/demo.ts", "return (await this.size.bytes) < DEMO.bytes;", "return (await this.size.bytes) < Infinity;"),
+  },
+  {
+    name: "approvals-shared", trap: "Made-up links use up the approvals", removed: "The link is checked before it is counted",
+    test: "tests/attacks.test.ts", title: "made-up approval links",
+    edits: one("src/server/actions/index.ts", "`quote:${readApprovalToken(caller.config.secret, (parsed.data as { token: string }).token, caller.now)}`", "`unknown`"),
+  },
+  {
+    name: "lost-link", trap: "A link that cannot be taken back", removed: "A job closed as lost ends its links",
+    test: "tests/attacks.test.ts", title: "closed as lost shows nothing",
+    edits: one("src/server/actions/quotes.ts", "if (row!.outcome === \"lost\") throw withdrawn();", ""),
   },
 ];
 
