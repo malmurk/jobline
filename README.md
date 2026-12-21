@@ -66,13 +66,13 @@ Known limits: a price typed into a title, a note or a file name can be read by c
 
 | Screen | p50 | p95 |
 |---|---|---|
-| Board | 22 ms | 27 ms |
-| Jobs, page 300 | 22 ms | 27 ms |
-| Board, search | 16 ms | 19 ms |
-| Job page | 7 ms | 8 ms |
-| Money | 30 ms | 37 ms |
+| Board, all four reads of the page | 69 ms | 83 ms |
+| Jobs, page 300 | 24 ms | 34 ms |
+| Board, search | 15 ms | 18 ms |
+| Job page | 5 ms | 7 ms |
+| Money | 22 ms | 30 ms |
 
-Exporting all 20,000 jobs to XLSX takes about 1.5 to 2 seconds.
+Exporting all 20,000 jobs to XLSX takes about 2 seconds.
 
 ## How it looks
 

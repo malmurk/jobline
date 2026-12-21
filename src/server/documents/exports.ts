@@ -62,7 +62,7 @@ export async function exportList(context: Context, input: z.output<typeof export
       ]);
     }
     case "invoices": {
-      const rows = await db.select(listFields).from(invoices).orderBy(desc(invoices.issuedOn), desc(invoices.id)).limit(MAX_ROWS);
+      const rows = await db.select(listFields).from(invoices).orderBy(desc(invoices.issuedOn), desc(invoices.sequence), desc(invoices.id)).limit(MAX_ROWS);
       const sign = (r: { kind: string }) => (r.kind === "credit_note" ? -1 : 1);
       return done("Invoices", rows, (c) => [
         c("Number", "text", (r) => r.number, 16),

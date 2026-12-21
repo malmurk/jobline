@@ -36,7 +36,14 @@ const { rows: [some] } = (await db.execute(sql`select j.id, j.customer_id, (sele
 
 const action = (name: string, body: unknown, cookie = office) => () => post(`/api/actions/${name}`, body, cookie);
 const get = (path: string, cookie = office) => () => handleApi(server, new Request(ORIGIN + path, { headers: { cookie } }));
+// The same reads, at the same time, as src/app/(app)/board/page.tsx.
+const wholeBoard = async () => {
+  const answers = await Promise.all([action("jobs.board", {})(), action("staff.list", {})(), action("jobs.list", { late: true, limit: 8 })(), action("money.overview", { limit: 1 })()]);
+  const failed = answers.find((a) => !a.ok);
+  return failed ?? new Response(new Blob(await Promise.all(answers.map((a) => a.blob()))));
+};
 const screens: { name: string; ask: () => Promise<Response>; rounds?: number; heavy?: boolean }[] = [
+  { name: "Board, all four reads of the page", ask: wholeBoard },
   { name: "Board", ask: action("jobs.board", {}) },
   { name: "Board, crew", ask: action("jobs.board", {}, crew) },
   { name: "Board, late only", ask: action("jobs.board", { late: true }) },
@@ -87,7 +94,7 @@ const plans: [string, ReturnType<typeof sql>][] = [
   ["Jobs of one crew member", sql`select j.id from jobs j where exists (select 1 from job_assignees a where a.job_id = j.id and a.user_id = ${some!.person}) and j.stage = 'ready' order by j.due_on asc nulls last, j.id limit 30`],
   ["Closed jobs, newest first", sql`select j.id from jobs j where j.stage = 'closed' order by j.number desc limit 30`],
   ["Who owes", sql`select j.id, c.name from jobs j join customers c on c.id = j.customer_id where j.invoiced_cents > j.paid_cents order by c.name`],
-  ["Invoices, newest first", sql`select id from invoices order by issued_on desc, id desc limit 50`],
+  ["Invoices, newest first", sql`select id from invoices order by issued_on desc, sequence desc, id desc limit 50`],
   ["Payments, newest first", sql`select id from payments order by paid_on desc, id desc limit 50`],
   ["Invoices of one job", sql`select * from invoices where job_id = ${some!.id}`],
 ];

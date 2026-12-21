@@ -180,7 +180,7 @@ export const list = staff({
   async run({ db }, { limit, offset }) {
     const [total] = await db.select({ count: sql`count(*)`.mapWith(Number) }).from(invoices);
     const rows = await db.select(listFields).from(invoices)
-      .orderBy(desc(invoices.issuedOn), desc(invoices.id)).limit(limit).offset(offset);
+      .orderBy(desc(invoices.issuedOn), desc(invoices.sequence), desc(invoices.id)).limit(limit).offset(offset);
     return { total: total!.count, invoices: rows };
   },
 });

@@ -27,8 +27,9 @@ async function person(width, role) {
   return { context, page, act };
 }
 
-for (const width of widths.split(",").map(Number)) {
-  const wanted = (name) => name.includes(only);
+// The conflict makes a job of its own, so it comes last and stays out of the other pictures.
+for (const conflict of [false, true]) for (const width of widths.split(",").map(Number)) {
+  const wanted = (name) => name.includes(only) && conflict === /conflict|long/.test(name);
   const shoot = async (page, name, fullPage = true) => {
     if (!wanted(name)) return;
     await page.evaluate(() => document.fonts.ready);

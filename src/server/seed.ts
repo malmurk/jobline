@@ -116,9 +116,11 @@ export async function seed(db: Db, size: SeedSize, now: Date): Promise<void> {
     const dueOn = isLive && stage !== "installed" ? addDays(today, dice.between(-6, 24)) : addDays(orderedOn, dice.between(10, 30));
     const work = dice.pick(WORK);
     const client = dice.pick(unique);
+    const roundTo = (milli: number, step: number) => Math.max(step, Math.round(milli / step) * step);
     const items = work.items.map(([description, unit, quantityMilli, price]) => ({
       description, unit, unitPriceCents: price, taxBp: 2000,
-      quantityMilli: unit === "job" || unit === "day" ? quantityMilli : Math.max(500, Math.round((quantityMilli * dice.between(50, 180)) / 100 / 500) * 500),
+      // Pieces and packs are whole; square metres and hours go in halves.
+      quantityMilli: unit === "job" || unit === "day" ? quantityMilli : roundTo((quantityMilli * dice.between(50, 180)) / 100, unit === "pc" || unit === "pack" ? 1000 : 500),
     }));
     const discount = dice.chance(20) ? { discountKind: "percent" as const, discountValue: 500 } : { discountKind: "none" as const, discountValue: 0 };
     const depositBp = dice.chance(75) ? 5000 : 0;
@@ -210,7 +212,7 @@ export async function seed(db: Db, size: SeedSize, now: Date): Promise<void> {
     return {
       job: {
         id, number, customerId: p.client.id, title: p.work.title, address: p.client.address, stage: p.stage,
-        details: dice.chance(50) ? "Match the colours of the existing sign. Photos are in the files." : "",
+        details: dice.chance(50) ? "Match the colours of the existing sign." : "",
         outcome: p.stage === "closed" ? (p.lost ? "lost" : "won") : null, orderedOn: p.orderedOn, dueOn: p.dueOn, version,
         agreedCents: hasQuote && !p.lost ? p.totals.totalCents : 0, invoicedCents: sum(invoices.map((v) => v.totalCents)), paidCents: sum(payments.map((v) => v.amountCents)),
         searchText: searchTextFor(number, p.work.title, p.client.name), createdAt, updatedAt: events.at(-1)!.at!,
