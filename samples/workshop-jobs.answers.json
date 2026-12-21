@@ -1,0 +1,24 @@
+{
+  "fixes": {
+    "9": {
+      "due": "28/03/2026"
+    },
+    "10": {
+      "email": "ines@marrowdale.example"
+    },
+    "11": {
+      "price": ""
+    },
+    "14": {
+      "stage": "Approved"
+    }
+  },
+  "skip": [
+    15,
+    17
+  ],
+  "customerChoices": {
+    "Tamsey Bakry": "merge",
+    "Orrinford Dentl": "merge"
+  }
+}

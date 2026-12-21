@@ -105,6 +105,7 @@ export interface ImportRow {
   ordered: IsoDate | null;
   due: IsoDate | null;
   netCents: Cents | null;
+  taxBp: number;
   /** 0 or 1 cent, without tax, when no net price gives the exact gross price. */
   roundingCents: Cents;
   totalCents: Cents;
@@ -261,7 +262,7 @@ export function previewImport(
     }
     const target = resolved.get(key)!;
     out.rows.push({
-      row, identity, occurrence, title, email, ordered, due, netCents, roundingCents, totalCents, paidCents,
+      row, identity, occurrence, title, email, ordered, due, netCents, taxBp: options.taxBp, roundingCents, totalCents, paidCents,
       customer: target.name, customerKey: target.key,
       contact: text(cell("contact")), phone: text(cell("phone")), address: text(cell("address")),
       ref: text(cell("ref")), notes: text(cell("notes")),

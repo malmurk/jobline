@@ -1,0 +1,6 @@
+# Migrations are identified by a hash of their text, so line endings must not change between machines.
+* text=auto eol=lf
+*.ttf binary
+*.woff2 binary
+*.xlsx binary
+*.csv -text
