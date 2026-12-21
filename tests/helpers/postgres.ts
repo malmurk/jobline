@@ -1,6 +1,6 @@
 // PGlite runs one transaction at a time, so it cannot show a race. The concurrency tests need a
 // PostgreSQL server with many connections: TEST_POSTGRES_URL if set, otherwise a throwaway one.
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
@@ -31,9 +31,9 @@ export default async function setup(project: TestProject) {
   mkdirSync(root, { recursive: true });
   const port = await freePort();
   const log: string[] = [];
+  const databaseDir = mkdtempSync(path.join(root, "pg-"));
   const server = new EmbeddedPostgres({
-    databaseDir: mkdtempSync(path.join(root, "pg-")),
-    port, user: "postgres", password: "test", persistent: false, autoRehydrateSymlinks: true,
+    databaseDir, port, user: "postgres", password: "test", persistent: true, autoRehydrateSymlinks: true,
     initdbFlags: ["--encoding=UTF8", "--no-sync"],
     postgresFlags: ["-c", "fsync=off", "-c", "listen_addresses=127.0.0.1"],
     onLog: (m) => log.push(m), onError: (m) => log.push(String(m)),
@@ -45,5 +45,9 @@ export default async function setup(project: TestProject) {
     throw new Error(`Could not start PostgreSQL for the tests:\n${log.join("")}`, { cause: error });
   }
   project.provide("postgresUrl", `postgres://postgres:test@127.0.0.1:${port}/postgres`);
-  return () => server.stop();
+  return async () => {
+    await server.stop();
+    // Windows keeps the files locked for a moment after the server has gone.
+    rmSync(databaseDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  };
 }

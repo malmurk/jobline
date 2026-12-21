@@ -19,10 +19,9 @@ describe("invoice numbers", () => {
     await app.checkBooks();
   });
 
-  it("gives the number back when issuing fails half way", async () => {
+  it("gives the number back when the transaction that took it fails", async () => {
     const { jobId } = await app.approvedJob();
     const before = await app.do("office", "invoices.list", { limit: 1 });
-    // The tax-free part of the check on invoices fails after the number was taken.
     await app.db.transaction(async (tx) => {
       const { takeNumbers } = await import("@/server/jobs/store");
       await takeNumbers(tx, "INV-2026");
