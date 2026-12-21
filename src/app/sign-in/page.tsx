@@ -1,4 +1,4 @@
-import { SignInForm, ViewAs } from "@/views/session";
+import { PickRole, SignInForm } from "@/views/session";
 import { isDemo } from "../load";
 
 export const metadata = { title: "Sign in" };
@@ -6,10 +6,13 @@ export const metadata = { title: "Sign in" };
 export default async function SignIn() {
   const demo = await isDemo();
   return (
-    <main>
-      <h1>Jobline</h1>
-      {demo && <p>This is a demo with made-up data. It resets by itself every few hours. Pick a role to look around, no password needed.</p>}
-      {demo ? <ViewAs /> : <SignInForm />}
+    <main className="gantry">
+      <div className="sign sign-green"><div>
+        <h1>Jobline</h1>
+        <p className="lede">From enquiry to paid, without the shared spreadsheet.</p>
+        {demo ? <PickRole /> : <SignInForm />}
+        {demo && <p className="small">Pick a role to look around, no password needed. The workshop, its customers and all amounts are made up. The demo resets by itself every few hours.</p>}
+      </div></div>
     </main>
   );
 }

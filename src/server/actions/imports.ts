@@ -18,9 +18,15 @@ import { basisPoints, line, OFFICE, page, staff, uuid, type Context } from "./de
 import { documentNumber, seriesFor } from "./invoices";
 
 export const DEMO_IMPORT_ROWS = 1_000;
+/** For all visitors together, as stored. The cap per visitor does not stop someone who clears cookies. */
+export const DEMO_SHEET_BYTES = 50 * 1024 * 1024;
 
 /** Called by the upload route once the file has been received. */
-export async function startImport({ db, actor, now, settings }: Context, fileName: string, bytes: Uint8Array) {
+export async function startImport({ db, actor, now, settings, config }: Context, fileName: string, bytes: Uint8Array) {
+  if (config.demo) {
+    const [used] = await db.select({ bytes: sql`coalesce(sum(pg_column_size(${imports.sheet})), 0)`.mapWith(Number) }).from(imports);
+    if (used!.bytes >= DEMO_SHEET_BYTES) throw new AppError(429, "demo_limit", "The demo is full. It resets by itself in a few hours.");
+  }
   const sheet = await readSpreadsheet(bytes);
   const headerRow = findHeaderRow(sheet);
   const [row] = await db.insert(imports).values({ fileName: cleanFileName(fileName), sheet, headerRow, uploadedBy: actor.id, createdAt: now }).returning({ id: imports.id });

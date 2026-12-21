@@ -1,4 +1,5 @@
-import { address, Pager } from "@/views/parts";
+import { countOf } from "@/client/format";
+import { address, Empty, Pager } from "@/views/parts";
 import { CustomerRow } from "@/views/people";
 import { load, PAGE_SIZE, pageOf, readSearch, type Search } from "../../load";
 
@@ -10,13 +11,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
   const [me, list] = await Promise.all([load("me", {}), load("customers.list", { search, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })]);
   return (
     <>
-      <h1>Customers</h1>
-      <form method="get" role="search"><label>Search <input type="search" name="search" defaultValue={search} maxLength={100} /></label> <button>Show</button> <a href="/api/export?list=customers" download>Export to XLSX</a></form>
-      <p role="status">{list.total} customers</p>
-      <table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Contact</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Jobs</th><th scope="col">Invoiced</th><th scope="col">Owed</th><th scope="col">Actions</th></tr></thead>
+      <div className="page-head"><h1>Customers</h1><p role="status">{countOf(list.total, "customer")}</p></div>
+      <form method="get" role="search" className="filters"><label className="grow"><span className="vh">Search</span><input type="search" name="search" defaultValue={search} maxLength={100} placeholder="Find a customer" /></label><button className="btn">Show</button>{search && <a className="link" href="/customers">Clear</a>}<span className="tools"><a className="link" href="/api/export?list=customers" download>Export to XLSX</a></span></form>
+      {list.total === 0 ? <Empty>No customer has that in the name. Try fewer letters.</Empty> : <table className="stack sheet-table">
+        <thead><tr><th scope="col">Name</th><th scope="col">Contact</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col" className="n">Jobs</th><th scope="col" className="n">Invoiced</th><th scope="col" className="n">Owed</th><th scope="col"><span className="vh">Actions</span></th></tr></thead>
         <tbody>{list.customers.map((c) => <CustomerRow key={c.id} customer={c} currency={me.currency} />)}</tbody>
-      </table>
+      </table>}
       <Pager page={page} size={PAGE_SIZE} total={list.total} href={(n) => address("/customers", { search, page: n })} />
     </>
   );

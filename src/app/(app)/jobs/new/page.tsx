@@ -8,5 +8,5 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
   const { customerId } = await readSearch(searchParams);
   const [staff, customer] = await Promise.all([load("staff.list", {}), customerId ? load("customers.get", { customerId }) : null]);
   if (customerId && !customer) notFound();
-  return <><h1>New job</h1><NewJob staff={staff} customer={customer} /></>;
+  return <><div className="page-head"><h1>New job</h1></div><NewJob staff={staff} customer={customer} /></>;
 }

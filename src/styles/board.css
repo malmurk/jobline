@@ -1,0 +1,155 @@
+.signs { display: grid; grid-template-columns: minmax(380px, 5fr) 8fr; gap: 16px; padding-top: 16px; }
+.lead { display: grid; grid-template-columns: auto 1fr; gap: 34px; align-items: center; height: 100%; }
+.lead h2 { font-size: 2.5rem; line-height: 1; letter-spacing: -0.025em; display: grid; white-space: nowrap; }
+.lead h2 b { font-size: 5.5rem; line-height: 0.92; font-weight: 900; letter-spacing: -0.04em; }
+.lead p { font-size: 1.25rem; font-weight: 600; }
+.lead ul { display: grid; grid-template: repeat(4, auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 30px; min-width: 0; }
+.lead ul:not(:has(li:nth-child(5))) { grid-template-columns: minmax(0, 1fr); }
+.lead ul:not(:has(li:nth-child(4))) { grid-template-rows: none; grid-auto-flow: row; }
+.lead li.narrow { display: none; }
+.lead li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0 5px; border-bottom: 1.5px solid rgb(19 35 28 / 0.38); font-size: 1rem; white-space: nowrap; }
+.lead a { font-weight: 700; text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+.lead a:hover, .lead .all a { text-decoration: underline; }
+.lead li span { font-weight: 600; }
+.today-sign > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+.today-sign h2 { font-size: 1.625rem; margin-bottom: 6px; }
+.today-sign li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 5px 0 3px; border-top: 1.5px solid rgb(255 255 255 / 0.4); font-size: 1.0625rem; font-weight: 700; }
+.today-sign a { text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-sign small { color: #fff; margin-left: 10px; font-weight: 400; }
+.today-sign li span { white-space: nowrap; }
+.signs + .filters { margin: 16px 0; }
+
+.stage-tabs { display: none; }
+.board { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) 108px; gap: 0 12px; transition: opacity 0.15s; }
+.board[aria-busy="true"] { opacity: 0.6; }
+.board > * { min-width: 0; border-radius: 8px; padding-bottom: 60px; }
+.board > [data-over] { box-shadow: 0 0 0 4px var(--green); background: #cfe0d9; }
+.board .post { margin-right: -9px; position: sticky; top: 0; z-index: 3; }
+.board .post span, .stage-tabs .post span { font-weight: 800; font-size: 1.1875rem; }
+.board [data-stage="closed"] .post { clip-path: none; border-radius: 6px; background: var(--soft); margin: 0; padding: 0 9px; gap: 4px; font-size: 0.9375rem; }
+.board [data-stage="closed"] .post span { font-size: 1.0625rem; }
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+.none { margin-top: 10px; padding: 18px 10px; border: 2px dashed var(--line); border-radius: 6px; text-align: center; font-weight: 600; color: var(--soft); }
+.more { padding: 12px 4px; font-weight: 700; }
+.job { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: space-between; min-height: 94px; padding: 10px 12px 7px; background: var(--paper); border: 1.5px solid transparent; border-radius: 6px; cursor: grab; }
+.job:active { cursor: grabbing; }
+.job:hover { border-color: var(--edge); }
+.job h3 { font-size: 1rem; font-weight: 400; letter-spacing: 0; }
+/* The number is read first and shown second: people look for the customer. */
+.job h3 a { color: inherit; text-decoration: none; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; align-items: baseline; }
+.job .name { grid-area: 1 / 1 / 2 / 3; }
+.job .no { grid-area: 2 / 1; }
+/* The whole card opens the job. */
+.job h3 a::after { content: ""; position: absolute; inset: 0; border-radius: 5px; }
+.job h3 a:focus-visible { outline: none; }
+.job:has(h3 a:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+.job .name, .job .what { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job .name { font-weight: 800; line-height: 1.25; }
+.no { font-weight: 400; color: var(--soft); }
+.job .no { font-size: 0.875rem; line-height: 1.35; }
+.job .what { font-size: 0.875rem; color: var(--soft); line-height: 1.35; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 6px; margin-top: 8px; font-weight: 600; white-space: nowrap; }
+.foot .sum { color: var(--soft); margin-left: auto; }
+.job[data-late] { background: var(--yellow); border-color: var(--ink); }
+.job[data-late] :is(.what, .no, .sum) { color: var(--ink); }
+.job[data-late] .when { font-weight: 900; font-size: 1.0625rem; }
+.job[data-owed] { border-color: var(--ink); }
+.job[data-owed] :is(.when, .sum) { font-weight: 800; color: var(--ink); }
+
+/* Moving without a mouse: the list waits in the corner, the button comes once a stage is chosen. */
+.move { display: flex; gap: 6px; }
+.move select { width: auto; min-height: 40px; font-weight: 700; }
+.move .go { border: 0; border-radius: 6px; background: var(--green); color: #fff; font-weight: 700; padding: 0 14px; }
+.move:has(select:invalid) .go { display: none; }
+.job .move { position: absolute; right: 5px; bottom: 5px; z-index: 2; opacity: 0; }
+.job .move select { min-height: 30px; max-width: 112px; padding: 0 4px 0 8px; font-size: 0.875rem; }
+.job .move:has(select:valid) select { max-width: 98px; }
+.job .move .go { padding: 0 10px; font-size: 0.875rem; }
+.job:hover .move, .job .move:focus-within, .job .move:has(select:valid) { opacity: 1; }
+
+.board[data-compact] .cards { gap: 3px; }
+.board[data-compact] .job { min-height: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 4px 8px 2px; border-radius: 4px; }
+.board[data-compact] :is(.what, .no) { display: none; }
+.board[data-compact] .job .name { font-size: 0.875rem; font-weight: 700; }
+.board[data-compact] .late-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.board[data-compact] .foot { margin: 0; font-size: 0.875rem; }
+.board[data-compact] .job .when { font-size: 0.875rem; }
+.board[data-compact] .job:not([data-owed]) .sum, .board[data-compact] .job[data-owed] .when { display: none; }
+.board[data-compact] .job .move { bottom: 0; right: 0; }
+.board[data-compact] .job .move select { min-height: 27px; }
+
+.toast { position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 20; width: max-content; max-width: min(560px, calc(100vw - 32px)); }
+.toast > p:not(:empty) { background: var(--ink); color: #fff; font-weight: 700; padding: 12px 20px 10px; border-radius: 8px; }
+.toast .problem p { margin: 0; }
+.board + .empty, .toast + .empty { margin-bottom: 14px; }
+
+.waiting .signs > div { min-height: 186px; }
+.waiting .job { cursor: default; }
+.waiting .cards { animation: breathe 1.4s ease-in-out infinite alternate; }
+.waiting .post { font-weight: 700; }
+@keyframes breathe { to { opacity: 0.45; } }
+
+@media (min-width: 1600px) {
+  .board { grid-template-columns: repeat(6, minmax(0, 1fr)) 150px; gap: 0 16px; }
+  .job { padding: 12px 14px 9px; min-height: 104px; }
+  .job h3 { font-size: 1.125rem; }
+  .job :is(.what, .no), .foot { font-size: 1rem; }
+}
+@media (min-width: 1100px) and (max-width: 1439px) {
+  .job { padding-inline: 10px; }
+  .job[data-late] .when { font-size: 0.9375rem; }
+  .foot .sum { font-size: 0.875rem; }
+}
+@media (max-width: 1279px) {
+  .signs { grid-template-columns: minmax(330px, 5fr) 7fr; }
+  .lead { gap: 24px; }
+  .miles > div { font-size: 1.5rem; }
+  .miles .big { font-size: 2rem; }
+}
+@media (max-width: 1099px) {
+  .lead ul { display: block; }
+  .lead li:nth-child(n + 4):not(.all) { display: none; }
+  .lead li.narrow { display: flex; }
+  .lead h2 { font-size: 1.875rem; }
+  .lead h2 b { font-size: 4.5rem; }
+  .miles > div { font-size: 1.375rem; column-gap: 12px; }
+  .miles .big { font-size: 1.6875rem; }
+  .stage-tabs { display: flex; overflow-x: auto; margin: 0 calc(-1 * var(--side)); padding: 4px var(--side); scrollbar-width: none; }
+  .stage-tabs .post { flex: 1 0 auto; margin-right: -6px; padding: 0 24px 0 16px; background: var(--paper); color: var(--ink); }
+  .stage-tabs .post span { font-size: 1.0625rem; }
+  .stage-tabs .post[aria-pressed="true"] { background: var(--green); color: #fff; }
+  .stage-tabs .post:focus-visible { outline-offset: -5px; outline-color: var(--blue); box-shadow: none; }
+  .board { display: block; }
+  .board > * { display: none; padding-bottom: 0; }
+  .board > [data-open] { display: block; }
+  .board .post { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+  .job { padding-right: 12px; }
+}
+@media (min-width: 761px) and (max-width: 1099px) {
+  .stage-tabs .post { font-size: 0.9375rem; gap: 5px; padding: 0 17px 0 9px; }
+}
+@media (max-width: 760px) {
+  .miles > div { font-size: 1.3125rem; }
+  .miles .big { font-size: 1.5625rem; }
+  .signs { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-top: 12px; }
+  .lead { gap: 18px; }
+  .lead h2 { font-size: 1.5rem; }
+  .lead h2 b { font-size: 3.875rem; }
+  .lead li { font-size: 0.9375rem; padding: 5px 0 3px; }
+  .waiting .signs > div { min-height: 128px; }
+  .job { padding: 11px 14px 8px; min-height: 0; }
+  .job h3 { font-size: 1.125rem; }
+  .job :is(.what, .no) { font-size: 1rem; }
+  .foot { font-size: 1rem; margin-top: 4px; }
+}
+/* No mouse to hover with: the list is always there and the name makes room for it. */
+@media (hover: none), (max-width: 760px) {
+  .job .move { opacity: 1; top: 6px; bottom: auto; right: 6px; }
+  .job .move select { min-height: 36px; max-width: 102px; background: #f1f4f3; border-color: var(--line); }
+  .job[data-late] .move select { background: #ffe08a; border-color: var(--ink); }
+  .job h3 { padding-right: 104px; }
+  .board[data-compact] .job h3 { padding-right: 0; }
+  .board[data-compact] .job .move { top: 50%; bottom: auto; right: 5px; translate: 0 -50%; }
+  .board[data-compact] .job { padding: 9px 112px 7px 10px; }
+}

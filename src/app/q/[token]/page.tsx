@@ -13,6 +13,6 @@ export default async function QuotePage({ params }: { params: Promise<{ token: s
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
     const message = error.status === 403 ? error.message : "This link is not valid. Ask for a new one.";
-    return <main><h1>This link does not open a quote</h1><p>{message}</p></main>;
+    return <main className="stop"><div className="stop-board"><h1>This link does not open a quote</h1><p>{message}</p></div></main>;
   }
 }

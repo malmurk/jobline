@@ -169,6 +169,11 @@ export const mutations: Mutation[] = [
     edits: one("src/server/actions/index.ts", "if (row!.writes > DEMO_WRITES || row!.uploadBytes > DEMO_UPLOAD_BYTES) {", "if (false) {"),
   },
   {
+    name: "sheets-without-cap", trap: "Demo cap on import sheets for all visitors together", removed: "The cap on stored sheets",
+    test: "tests/import.test.ts", title: "once the sheets of all visitors fill the demo",
+    edits: one("src/server/actions/imports.ts", "if (used!.bytes >= DEMO_SHEET_BYTES) throw", "if (false) throw"),
+  },
+  {
     name: "view-as-everywhere", trap: "Demo switcher in demo mode only", removed: "The demo mode check",
     test: "tests/http.test.ts", title: "has a View as switcher in demo mode only",
     edits: one("src/server/session.ts", `if (!config.demo) throw`, "if (false) throw"),

@@ -118,7 +118,7 @@ test("a card moves with the keyboard and with the mouse", async ({ page }) => {
   await page.getByRole("button", { name: "Office" }).click();
   const column = (stage: string) => page.locator(`[data-stage="${stage}"]`);
   const card = column("approved").getByRole("listitem").first();
-  const number = (await card.getByRole("link").innerText()).split(" ")[0]!;
+  const number = (await card.getByRole("link").innerText()).split(/\s/)[0]!;
   // Not dragTo: it scrolls before the first move, and the browser then starts no drag.
   await card.hover();
   const box = (await card.boundingBox())!;
@@ -129,12 +129,14 @@ test("a card moves with the keyboard and with the mouse", async ({ page }) => {
   await target.hover();
   await page.mouse.up();
   await expect(page.getByRole("status").filter({ hasText: `Job ${number} is now in In production.` })).toBeVisible();
+  // The message comes first, the refreshed board right after it.
+  await expect(column("in_production").getByRole("link", { name: new RegExp(`^${number} `) })).toBeVisible();
   const select = page.getByLabel(`Move job ${number} to`);
   await select.focus();
   await select.selectOption("ready");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  await expect(column("ready").getByRole("link", { name: new RegExp(`^${number} `) })).toBeVisible();
+  await expect(column("ready").getByRole("link", { name: new RegExp(`^${number} `) })).toBeFocused();
 });
 
 test("every page carries the security headers and allows no script without the nonce", async ({ request }) => {

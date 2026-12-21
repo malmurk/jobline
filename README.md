@@ -4,6 +4,8 @@ From enquiry to paid, without the shared spreadsheet.
 
 Jobline is for the owner or office manager of a small trade, service or event company that runs its jobs in one shared file. It takes that file in, messy as it is, and gives back a board of jobs, quotes the customer approves through a link, invoices with nothing retyped, and one screen with what is invoiced, paid and owed.
 
+![The board: money on a green sign, late jobs on a yellow one, and the stages as signposts](docs/screens/board-1280.png)
+
 This is a self-initiated product demo, built with AI coding agents under Catalin Friptu's direction. The company, the customers and all amounts in it are made up.
 
 ## Run it
@@ -25,6 +27,8 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 | `npm run prove` | Takes each protection out of the code in turn and checks that its test fails. Writes `docs/TRAPS.md` |
 | `npm run perf` | Fills a database with 20,000 jobs and times the main screens. Writes `docs/PERFORMANCE.md` |
 | `npm run docs:api` | Writes `docs/API.md` from the code |
+| `node scripts/shots.mjs` | On a running demo: photographs every screen at 390 and 1280 px into `docs/screens` |
+| `node scripts/lighthouse.mjs` | On a running demo: measures six screens. Writes `docs/LIGHTHOUSE.md` |
 
 ## What to try
 
@@ -54,7 +58,7 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 - Approval links are signed and expire. The demo resets itself, sends no mail and limits what one visitor can change.
 - `npm audit` on 2026-12-21: 0 vulnerabilities. One override lifts an old esbuild under drizzle-kit.
 
-Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. The demo limit is counted per browser cookie, so a visitor who clears cookies gets a new one.
+Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. The demo limit is counted per browser cookie, so a visitor who clears cookies gets a new one; stored files and import sheets also have a limit for all visitors together.
 
 ## Speed
 
@@ -70,6 +74,12 @@ Known limits: a price typed into a title, a note or a file name can be read by c
 
 Exporting all 20,000 jobs to XLSX takes about 1.5 to 2 seconds.
 
+## How it looks
+
+The workshop makes signs, so the application is one. Each colour has one meaning on every screen: green is money and the main action, yellow is late, red must be fixed, blue is worth a look. Late is always written in words too. The board fits every live job in its compact view, and each job can be moved by mouse, by keyboard or by touch.
+
+Pictures of every screen are in `docs/screens`, at 390 and 1280 px. `docs/LIGHTHOUSE.md` has the Lighthouse figures.
+
 ## How it is put together
 
 - `src/domain`: the rules, without framework or database. Money, quotes, ledger, stages, conflicts, reading messy cells.
@@ -77,6 +87,7 @@ Exporting all 20,000 jobs to XLSX takes about 1.5 to 2 seconds.
 - `src/app`: pages. They load data through the same actions and hand it to views.
 - `src/client`: how the browser calls the server. No markup.
 - `src/views`: what is on the screen. No fetching rules, no business rules.
+- `src/styles`: three plain stylesheets: the shared parts, the board, the other pages.
 
 ### Dependencies and why
 
@@ -105,4 +116,4 @@ Put a proxy with HTTPS in front of it.
 
 ## Licence
 
-MIT, see `LICENSE`. The Overpass font in `assets/fonts` is under the SIL Open Font License, included next to it.
+MIT, see `LICENSE`. The Overpass font in `assets/fonts` and `src/app/fonts` is under the SIL Open Font License, included next to it.

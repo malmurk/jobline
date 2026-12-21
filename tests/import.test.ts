@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { ActionResult } from "@/server/actions";
-import { DEMO_IMPORT_ROWS } from "@/server/actions/imports";
+import { DEMO_IMPORT_ROWS, DEMO_SHEET_BYTES } from "@/server/actions/imports";
 import { counters, customers, invoices, jobs, notes } from "@/server/db/schema";
 import { unzippedSize } from "@/server/documents/sheets";
 import { answer, App, pgliteApp } from "./helpers/app";
@@ -154,5 +154,19 @@ describe("files that are refused", () => {
     const up = await upload(bigFile(DEMO_IMPORT_ROWS + 1));
     expect(await answer(app.action("imports.commit", { importId: up.importId, mapping: up.mapping, taxBp: 2000 }, office))).toBe("429 demo_limit");
     expect(await rowsIn()).toMatchObject({ jobs: 0 });
+  });
+
+  it("stops taking files once the sheets of all visitors fill the demo", async () => {
+    app.config.demo = true;
+    const small = "Customer;Title\nA;B";
+    // Random text, because the database compresses what repeats.
+    const fill = (bytes: number) => app.db.execute(sql`insert into imports (file_name, sheet, header_row, uploaded_by)
+      select 'big.csv', jsonb_build_array(jsonb_build_array((select string_agg(md5(random()::text), '') from generate_series(1, ${Math.ceil(bytes / 32)}::int)))), 0, (select id from users limit 1)`);
+    for (let i = 0; i < 4; i++) await fill(DEMO_SHEET_BYTES / 5);
+    expect((await app.upload("/api/imports", office, "a.csv", small)).status).toBe(200);
+    await fill(DEMO_SHEET_BYTES / 4);
+    expect(await answer(app.upload("/api/imports", office, "b.csv", small))).toBe("429 demo_limit");
+    app.config.demo = false;
+    expect((await app.upload("/api/imports", office, "c.csv", small)).status).toBe(200);
   });
 });

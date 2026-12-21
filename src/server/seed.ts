@@ -205,6 +205,8 @@ export async function seed(db: Db, size: SeedSize, now: Date): Promise<void> {
     const status = p.lost ? "declined" : p.approved ? "approved" : order === 1 ? "sent" : "draft";
     const hasQuote = order > 0 || dice.chance(40);
     const assigned = order >= 2 && !p.lost ? [dice.pick(crew).id, ...(dice.chance(35) ? [dice.pick(crew).id] : [])] : [];
+    // "View as: Crew" is the first of the crew, who should have a real week of work to look at.
+    if (p.isLive && order >= 2 && order <= 4 && i % 2 === 0) assigned.push(crew[0]!.id);
     return {
       job: {
         id, number, customerId: p.client.id, title: p.work.title, address: p.client.address, stage: p.stage,
