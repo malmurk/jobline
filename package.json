@@ -1,0 +1,54 @@
+{
+  "name": "jobline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "From enquiry to paid, without the shared spreadsheet. A product demo with synthetic data.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev -p 4310",
+    "build": "next build",
+    "start": "next start -p 4310",
+    "demo": "node scripts/demo.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "docs:api": "tsx scripts/write-api-docs.ts",
+    "sample": "tsx scripts/make-sample.ts",
+    "perf": "tsx scripts/perf.ts",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "csv-parse": "7.0.3",
+    "drizzle-orm": "0.45.4",
+    "next": "16.5.3",
+    "pdfkit": "0.21.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "read-excel-file": "9.3.31",
+    "write-excel-file": "4.1.21",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pdfkit": "0.17.7",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
+    "embedded-postgres": "19.0.0-beta.20",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
+  },
+  "type": "module"
+}
