@@ -65,6 +65,13 @@ describe("from enquiry to paid", () => {
       expect(sum(documents.map((d) => d.taxCents))).toBe(office!.quotes[0]!.totals.taxCents);
       for (const d of documents) expect(sum(d.lines.map((l) => l.netCents))).toBe(d.netCents);
     }
+    // Half of an odd cent, in the net amount and in the tax: rounding each half on its own bills a cent too much.
+    for (const price of [1_05, 3_35, 10_15]) {
+      const { jobId } = await app.approvedJob({ prices: [price], depositBp: 5000, taxBp: 2000 });
+      const deposit = await app.do("office", "invoices.issueDeposit", { jobId });
+      const final = await app.do("office", "invoices.issueFinal", { jobId });
+      expect(deposit.totalCents + final.totalCents).toBe(price + price / 5);
+    }
     await app.checkBooks();
   });
 });

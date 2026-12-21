@@ -1,5 +1,6 @@
 // PGlite runs one transaction at a time, so it cannot show a race. The concurrency tests need a
 // PostgreSQL server with many connections: TEST_POSTGRES_URL if set, otherwise a throwaway one.
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -22,7 +23,7 @@ const freePort = () =>
     });
   });
 
-export default async function setup(project: TestProject) {
+export default async function setup(project: Pick<TestProject, "provide">) {
   if (process.env.TEST_POSTGRES_URL) {
     project.provide("postgresUrl", process.env.TEST_POSTGRES_URL);
     return;
@@ -46,8 +47,18 @@ export default async function setup(project: TestProject) {
   }
   project.provide("postgresUrl", `postgres://postgres:test@127.0.0.1:${port}/postgres`);
   return async () => {
-    await server.stop();
+    if (process.platform === "win32") {
+      // stop() kills the main process here and leaves its children running with the files open.
+      const binaries = "@embedded-postgres/windows-x64";
+      const { pg_ctl } = (await import(/* @vite-ignore */ binaries)) as { pg_ctl: string };
+      execFileSync(pg_ctl, ["stop", "-D", databaseDir, "-m", "fast", "-w"], { stdio: "ignore" });
+      Object.assign(server, { process: undefined }); // or its exit hook waits for an exit that has already happened
+    } else await server.stop();
     // Windows keeps the files locked for a moment after the server has gone.
-    rmSync(databaseDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    try {
+      rmSync(databaseDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (error) {
+      console.warn(`Could not remove ${databaseDir}. It can be deleted by hand: ${(error as Error).message}`);
+    }
   };
 }

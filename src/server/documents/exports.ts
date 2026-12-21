@@ -1,6 +1,6 @@
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { AGE_BUCKETS, type AgeBucket } from "@/domain/ledger";
+import { AGE_BUCKETS, AGE_LABELS, KIND_NAMES } from "@/domain/ledger";
 import { seesMoney } from "@/domain/roles";
 import { STAGE_LABELS, STAGES } from "@/domain/stages";
 import type { Context } from "../actions/define";
@@ -34,9 +34,6 @@ const jobMoneyColumns: Column<JobCard>[] = [
   column("Owed", "money", (j) => j.money!.owedCents),
   column("Paid ahead", "money", (j) => j.money!.aheadCents),
 ];
-const AGE_HEADERS: Record<AgeBucket, string> = {
-  not_due: "Not due", d1_30: "1 to 30 days", d31_60: "31 to 60 days", d61_90: "61 to 90 days", d90_plus: "Over 90 days",
-};
 
 /** Crew can export their own jobs without prices. Every other list is for the office. */
 export async function exportList(context: Context, input: z.output<typeof exportInput>): Promise<{ name: string; bytes: Buffer }> {
@@ -69,7 +66,7 @@ export async function exportList(context: Context, input: z.output<typeof export
       const sign = (r: { kind: string }) => (r.kind === "credit_note" ? -1 : 1);
       return done("Invoices", rows, (c) => [
         c("Number", "text", (r) => r.number, 16),
-        c("Kind", "text", (r) => ({ deposit: "Deposit", final: "Final", credit_note: "Credit note", opening: "Opening balance" })[r.kind], 16),
+        c("Kind", "text", (r) => KIND_NAMES[r.kind], 16),
         c("Customer", "text", (r) => r.customerName), c("Job", "text", (r) => r.jobTitle, 40),
         c("Issued", "date", (r) => r.issuedOn), c("Due", "date", (r) => r.dueOn), c("Net", "money", (r) => sign(r) * r.netCents),
         c("Tax", "money", (r) => sign(r) * r.taxCents), c("Total", "money", (r) => sign(r) * r.totalCents),
@@ -86,7 +83,7 @@ export async function exportList(context: Context, input: z.output<typeof export
       return done("Owed by customer", await debtors(db, today), (c) => [
         c("Customer", "text", (r) => r.customerName), c("Jobs", "number", (r) => r.jobs),
         c("Owed", "money", (r) => r.owedCents), c("Overdue", "money", (r) => r.overdueCents),
-        ...AGE_BUCKETS.map((b) => c(AGE_HEADERS[b], "money", (r) => r.ages[b])),
+        ...AGE_BUCKETS.map((b) => c(AGE_LABELS[b], "money", (r) => r.ages[b])),
       ]);
   }
 }

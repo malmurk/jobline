@@ -1,0 +1,10 @@
+.git
+.next
+.data
+.cache
+.env
+.env.*
+node_modules
+test-results
+playwright-report
+*.tsbuildinfo

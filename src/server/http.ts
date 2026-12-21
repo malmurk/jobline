@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFile as readFileFromDisk } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import { ROLES } from "@/domain/roles";
 import { countDemoUse, publicContext, runAction, staffContext, type Caller } from "./actions";
@@ -209,6 +211,14 @@ export const routes: Route[] = [
   {
     method: "GET", path: /^\/api\/public\/quote-pdf$/, label: "/api/public/quote-pdf?token=", access: "public with a valid approval token", summary: "The customer's copy of the quote as PDF",
     run: async (_s, request, caller) => pdf(await publicQuotePdf(await publicContext(caller), new URL(request.url).searchParams.get("token") ?? "")),
+  },
+  {
+    method: "GET", path: /^\/api\/sample$/, label: "/api/sample?type=", access: "public, demo mode only", summary: "The messy spreadsheet that ships with the demo: type=xlsx or type=csv",
+    async run(server, request) {
+      const type = new URL(request.url).searchParams.get("type") === "csv" ? "csv" : "xlsx";
+      if (!server.config.demo) throw new AppError(404, "not_found", "Not found.");
+      return download(`workshop-jobs.${type}`, type === "csv" ? "text/csv" : XLSX, await readFileFromDisk(path.join(process.cwd(), "samples", `workshop-jobs.${type}`)));
+    },
   },
   {
     method: "GET", path: /^\/api\/export$/, label: "/api/export?list=", access: "owner, office; crew only list=jobs, own jobs, no prices",

@@ -41,7 +41,7 @@ export class App {
 
   async prepare(): Promise<this> {
     await this.db.insert(settings).values({ companyName: "Test Signs", companyAddress: "1 Test Street", timeZone: "Europe/Dublin" });
-    await insertMany(this.db, users, (Object.keys(ids) as Who[]).map((who) => ({ id: ids[who], name: who, email: `${who}@test.example`, role: roleOf(who) })));
+    await insertMany(this.db, users, (Object.keys(ids) as Who[]).map((who, i) => ({ id: ids[who], name: who, email: `${who}@test.example`, role: roleOf(who), createdAt: new Date(Date.UTC(2020, 0, 1 + i)) })));
     return this;
   }
   caller(who: Who | null): Caller {
@@ -60,7 +60,20 @@ export class App {
   post(path: string, body: unknown, cookie?: string, headers: Record<string, string> = {}): Promise<Response> {
     return this.fetch(path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers }, ...(cookie ? { cookie } : {}) });
   }
-  /** A real session cookie, made through the demo switcher. */
+  /** Sends a file the way a browser form does. */
+  async upload(path: string, cookie: string, name: string, bytes: Uint8Array | string, fields: Record<string, string> = {}): Promise<Response> {
+    const form = new FormData();
+    form.set("file", new File([typeof bytes === "string" ? bytes : new Uint8Array(bytes)], name));
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    // Packed first: Node's own form stream fails when the reader stops half way, as the size limit does.
+    const packed = new Response(form);
+    return this.fetch(path, { method: "POST", body: await packed.arrayBuffer(), cookie, headers: { "content-type": packed.headers.get("content-type")! } });
+  }
+  /** Runs an action over HTTP. */
+  action(name: string, input: unknown, cookie?: string): Promise<Response> {
+    return this.post(`/api/actions/${name}`, input, cookie);
+  }
+  /** A real session cookie, made through the demo switcher. Crew is the person called "crew". */
   async cookie(role: Role): Promise<string> {
     const demo = this.config.demo;
     this.config.demo = true;
@@ -77,7 +90,7 @@ export class App {
     return jobId;
   }
   /** A job with an approved quote. */
-  async approvedJob(options: { assign?: Who[]; prices?: number[]; depositBp?: number; taxBp?: number; quantityMilli?: number } = {}) {
+  async approvedJob(options: { assign?: Who[]; title?: string; prices?: number[]; depositBp?: number; taxBp?: number; quantityMilli?: number } = {}) {
     const jobId = await this.job(options);
     const { quoteId } = await this.do("office", "quotes.create", { jobId });
     await this.do("office", "quotes.save", {
@@ -132,6 +145,13 @@ export async function postgresApp(url: string): Promise<App> {
   target.pathname = `/${name}`;
   return new App(await openPostgres(target.href, 24)).prepare();
 }
+
+/** Status and error code of an answer, "200 ok" when it worked. */
+export const answer = async (response: Response | Promise<Response>): Promise<string> => {
+  const r = await response;
+  const body = r.headers.get("content-type")?.includes("json") ? ((await r.json()) as { error?: { code: string } } | null) : null;
+  return `${r.status} ${body?.error?.code ?? "ok"}`;
+};
 
 export const codeOf = (promise: Promise<unknown>): Promise<string> =>
   promise.then(() => "ok", (error: { code?: string; message: string }) => error.code ?? error.message);

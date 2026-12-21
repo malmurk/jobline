@@ -182,7 +182,7 @@ export const publicView = open({
     const [newer] = await db.select({ one: sql`1` }).from(quotes)
       .where(and(eq(quotes.jobId, quote.jobId), ne(quotes.id, quote.id), inArray(quotes.status, ["sent", "approved"]), sql`${quotes.version} > ${quote.version}`));
     return {
-      company: { name: settings.companyName, address: settings.companyAddress },
+      company: { name: settings.companyName, address: settings.companyAddress, currency: settings.currency },
       job: job!,
       quote: {
         version: quote.version, status: quote.status, validUntil: quote.validUntil, message: quote.message,

@@ -51,6 +51,10 @@ export function openAmounts(invoices: readonly OpenInvoice[], paidCents: Cents):
 
 export const AGE_BUCKETS = ["not_due", "d1_30", "d31_60", "d61_90", "d90_plus"] as const;
 export type AgeBucket = (typeof AGE_BUCKETS)[number];
+export const AGE_LABELS: Record<AgeBucket, string> = {
+  not_due: "Not due", d1_30: "1 to 30 days", d31_60: "31 to 60 days", d61_90: "61 to 90 days", d90_plus: "Over 90 days",
+};
+export const KIND_NAMES = { deposit: "Deposit invoice", final: "Final invoice", opening: "Opening balance", credit_note: "Credit note" } as const;
 
 export function ageBucket(dueDate: IsoDate, today: IsoDate): AgeBucket {
   const late = daysBetween(dueDate, today);

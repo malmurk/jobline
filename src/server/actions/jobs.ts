@@ -49,7 +49,7 @@ export const get = staff({
   summary: "Everything on the job page. Crew get the work without quotes, invoices, payments or office notes",
   roles: EVERYONE, writes: false, errors: ["not_found"],
   input: z.object({ jobId: uuid }),
-  async run({ db, actor, today }, { jobId }) {
+  async run({ db, actor, today, settings }, { jobId }) {
     const job = await findJob(db, actor, jobId);
     const office = seesMoney(actor.role);
     const [customer] = await db.select().from(customers).where(eq(customers.id, job.customerId));
@@ -87,6 +87,7 @@ export const get = staff({
       ...work,
       office: {
         customerEmail: customer!.email,
+        defaultTaxBp: settings.defaultTaxBp,
         money: moneyOf(job),
         quotes: versions,
         invoices: await db.select().from(invoices).where(eq(invoices.jobId, jobId)).orderBy(asc(invoices.createdAt), asc(invoices.number)),

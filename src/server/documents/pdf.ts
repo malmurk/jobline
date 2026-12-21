@@ -92,14 +92,14 @@ class Sheet {
     for (let i = 0; i < count; i++) {
       doc.switchToPage(start + i);
       doc.page.margins.bottom = 0;
-      doc.font("regular").fontSize(8).text(`${this.footer}   Page ${i + 1} of ${count}`, LEFT, 805, { width: RIGHT - LEFT, align: "center", lineBreak: false });
+      doc.font("regular").fontSize(8).text(`${this.footer}Page ${i + 1} of ${count}`, LEFT, 805, { width: RIGHT - LEFT, align: "center", lineBreak: false });
     }
     doc.end();
     return this.finished;
   }
 }
 
-const DEMO_LINE = "Demo with made-up data";
+const footer = (context: PublicContext) => (context.config.demo ? "Demo with made-up data   " : "");
 const priced: PdfColumn[] = [
   { label: "Description", x: LEFT, width: 215 }, { label: "Qty", x: 268, width: 50, right: true }, { label: "Unit", x: 324, width: 34 },
   { label: "Price", x: 360, width: 62, right: true }, { label: "Tax", x: 426, width: 38, right: true }, { label: "Net", x: 468, width: 79, right: true },
@@ -117,7 +117,7 @@ async function quoteFile(context: PublicContext, quoteId: string): Promise<PdfFi
     .from(jobs).innerJoin(customers, eq(customers.id, jobs.customerId)).where(eq(jobs.id, quote.jobId));
   const money = (cents: number) => formatMoney(cents, settings.currency);
   const label = `Quote ${job!.number}, version ${quote.version}`;
-  const sheet = new Sheet(label, DEMO_LINE);
+  const sheet = new Sheet(label, footer(context));
   sheet.heading({ name: settings.companyName, address: settings.companyAddress }, label, [
     ["For", job!.customer], ["Address", job!.address], ["Job", job!.title], ["Valid until", quote.validUntil],
   ]);
@@ -157,7 +157,7 @@ export async function invoicePdf(context: Context, invoiceId: string): Promise<P
   const money = (cents: number) => formatMoney(cents, context.settings.currency);
   const isCredit = invoice.kind === "credit_note";
   const label = `${isCredit ? "Credit note" : "Invoice"} ${invoice.number}`;
-  const sheet = new Sheet(label, DEMO_LINE);
+  const sheet = new Sheet(label, footer(context));
   sheet.heading(invoice.seller, label, [
     ["To", invoice.buyer.name], ["Address", invoice.buyer.address], ["Job", invoice.jobTitle], ["Issued", invoice.issuedOn],
     ...(isCredit ? [["Reason", invoice.reason] as [string, string]] : [["Pay by", invoice.dueOn] as [string, string]]),
@@ -178,7 +178,7 @@ export async function invoicePdf(context: Context, invoiceId: string): Promise<P
 export async function jobSheetPdf(context: Context, jobId: string): Promise<PdfFile> {
   const view = await getJob.run(context, { jobId });
   const { job, customer, items } = view;
-  const sheet = new Sheet(`Job ${job.number}`, DEMO_LINE);
+  const sheet = new Sheet(`Job ${job.number}`, footer(context));
   sheet.heading({ name: context.settings.companyName, address: context.settings.companyAddress }, `Job ${job.number}`, [
     ["Customer", customer.name], ["Contact", [customer.contact, customer.phone].filter(Boolean).join(", ")], ["Site", job.address || customer.address],
     ["Work", job.title], ["Stage", STAGE_LABELS[job.stage]], ["Due", job.dueOn ?? ""], ["Assigned to", job.assignees.map((a) => a.name).join(", ")],

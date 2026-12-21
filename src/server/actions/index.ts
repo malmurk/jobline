@@ -41,6 +41,7 @@ export const actions = {
   "payments.list": payments.list,
   "money.overview": payments.overview,
   "customers.list": people.listCustomers,
+  "customers.get": people.getCustomer,
   "customers.update": people.updateCustomer,
   "imports.preview": imports.preview,
   "imports.commit": imports.commit,

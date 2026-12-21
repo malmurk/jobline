@@ -14,7 +14,7 @@ export const me = staff({
   roles: EVERYONE, writes: false, errors: [],
   input: z.object({}),
   async run({ actor, settings: s, config, today }) {
-    return { id: actor.id, name: actor.name, role: actor.role, companyName: s.companyName, currency: s.currency, today, demo: config.demo };
+    return { id: actor.id, name: actor.name, role: actor.role, companyName: s.companyName, currency: s.currency, timeZone: s.timeZone, today, demo: config.demo };
   },
 });
 
@@ -35,6 +35,17 @@ export const listCustomers = staff({
     }).from(chosen).innerJoin(customers, eq(customers.id, chosen.id)).leftJoin(jobs, eq(jobs.customerId, customers.id))
       .groupBy(customers.id).orderBy(asc(customers.name), asc(customers.id));
     return { total: total!.count, customers: rows };
+  },
+});
+
+export const getCustomer = staff({
+  summary: "One customer by id",
+  roles: OFFICE, writes: false, errors: ["not_found"],
+  input: z.object({ customerId: uuid }),
+  async run({ db }, { customerId }) {
+    const [row] = await db.select({ id: customers.id, name: customers.name }).from(customers).where(eq(customers.id, customerId));
+    if (!row) throw notFound("Customer");
+    return row;
   },
 });
 
