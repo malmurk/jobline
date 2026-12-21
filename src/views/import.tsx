@@ -40,7 +40,7 @@ export function ImportWizard({ currency }: { currency: string }) {
 function Check({ file, currency, onAgain }: { file: Upload; currency: string; onAgain: () => void }) {
   const [options, setOptions] = useState<Options>({ mapping: file.mapping, fixes: {}, skip: [], customerChoices: {}, taxBp: file.defaultTaxBp, priceIncludesTax: false });
   const [view, setView] = useState({ onlyProblems: true, offset: 0 });
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [checked, setChecked] = useState<{ preview: Preview; options: Options } | null>(null);
   const [previewError, setPreviewError] = useState<ApiError | null>(null);
   const [result, setResult] = useState<ActionResult<"imports.commit"> | null>(null);
   const { busy, error, start } = useTask();
@@ -50,7 +50,7 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
   useEffect(() => {
     const mine = ++asked.current;
     run("imports.preview", { importId: file.importId, ...options, ...view, limit: PAGE }).then(
-      (p) => { if (mine === asked.current) { setPreview(p); setPreviewError(null); } },
+      (p) => { if (mine === asked.current) { setChecked({ preview: p, options }); setPreviewError(null); } },
       (e: unknown) => { if (mine === asked.current) setPreviewError(e as ApiError); },
     );
   }, [file.importId, options, view]);
@@ -68,7 +68,10 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
     );
   }
   const mapped = (Object.keys(FIELD_NAMES) as ImportField[]).filter((f) => options.mapping[f] !== undefined);
+  const preview = checked?.preview;
   const counts = preview?.counts;
+  /** False while the server still looks at the last change, so nobody imports on old counts. */
+  const upToDate = checked?.options === options;
   return (
     <>
       <section aria-labelledby="columns">
@@ -104,7 +107,7 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
                   <legend>Is {q.name} the same customer as {q.similarTo}? (rows {q.rows.slice(0, 10).join(", ")})</legend>
                   {(["merge", "separate"] as const).map((choice) => (
                     <label key={choice}>
-                      <input type="radio" name={`same-${q.name}`} checked={q.choice === choice} onChange={() => change({ customerChoices: { ...options.customerChoices, [q.name]: choice } })} />{" "}
+                      <input type="radio" name={`same-${q.name}`} checked={options.customerChoices[q.name] === choice} onChange={() => change({ customerChoices: { ...options.customerChoices, [q.name]: choice } })} />{" "}
                       {choice === "merge" ? `Yes, use ${q.similarTo}` : "No, a different customer"}{" "}
                     </label>
                   ))}
@@ -124,7 +127,7 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
                 {preview.rows.map((r) => (
                   <tr key={r.row}>
                     <th scope="row">{r.row}</th>
-                    <td><input type="checkbox" aria-label={`Skip row ${r.row}`} checked={r.skipped} onChange={(e) => skip(r.row, e.target.checked)} /></td>
+                    <td><input type="checkbox" aria-label={`Skip row ${r.row}`} checked={options.skip.includes(r.row)} onChange={(e) => skip(r.row, e.target.checked)} /></td>
                     {mapped.map((f) => {
                       const typed = options.fixes[r.row]?.[f];
                       const issues = preview.issues.filter((i) => i.row === r.row && i.field === f);
@@ -152,7 +155,7 @@ function Check({ file, currency, onAgain }: { file: Upload; currency: string; on
                 <button type="button" disabled={view.offset + PAGE >= preview.total} onClick={() => setView({ ...view, offset: view.offset + PAGE })}>Next</button>
               </p>
             )}
-            <button type="button" disabled={busy || counts.blocked > 0 || counts.unansweredCustomers > 0 || counts.ready === 0} onClick={() => void start(() => run("imports.commit", { importId: file.importId, ...options }), setResult)}>
+            <button type="button" disabled={busy || !upToDate || counts.blocked > 0 || counts.unansweredCustomers > 0 || counts.ready === 0} onClick={() => void start(() => run("imports.commit", { importId: file.importId, ...options }), setResult)}>
               Import {counts.ready} jobs
             </button>{" "}
             <button type="button" onClick={onAgain}>Choose another file</button>

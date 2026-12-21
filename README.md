@@ -1,0 +1,108 @@
+# Jobline
+
+From enquiry to paid, without the shared spreadsheet.
+
+Jobline is for the owner or office manager of a small trade, service or event company that runs its jobs in one shared file. It takes that file in, messy as it is, and gives back a board of jobs, quotes the customer approves through a link, invoices with nothing retyped, and one screen with what is invoiced, paid and owed.
+
+This is a self-initiated product demo, built with AI coding agents under Catalin Friptu's direction. The company, the customers and all amounts in it are made up.
+
+## Run it
+
+Node.js 22 or newer. No Docker, no database to install, no paid service.
+
+```
+npm install
+npm run demo
+```
+
+Open http://localhost:4310 and pick Owner, Office or Crew. The first start builds the app and takes a minute or two. Data is kept in `.data/demo`; `npm run demo -- --fresh` starts again.
+
+| Command | What it does |
+|---|---|
+| `npm run demo` | Builds when needed and starts the demo |
+| `npm test` | Unit and integration tests. Starts its own PostgreSQL for the tests that need real concurrency |
+| `npm run e2e` | The story in a real browser, on its own port and database. Uses the Chrome that is installed |
+| `npm run prove` | Takes each protection out of the code in turn and checks that its test fails. Writes `docs/TRAPS.md` |
+| `npm run perf` | Fills a database with 20,000 jobs and times the main screens. Writes `docs/PERFORMANCE.md` |
+| `npm run docs:api` | Writes `docs/API.md` from the code |
+
+## What to try
+
+1. **Import.** Download the messy sample on the Import page and upload it. It has mixed date formats, `1.200,50` next to `1,200.50`, customers with typos, blank rows and merged status words. Each problem cell is marked. Import the same file again: nothing new appears.
+2. **Quote to paid.** Write a quote, open the approval link in another browser, approve it, issue the deposit invoice in one click, record a part payment.
+3. **Two people, one job.** Open a job in two browsers, change the title in both and save both. The second person sees both versions field by field and chooses.
+4. **Crew.** Switch to Crew. There is no price anywhere, in the pages, the API answers, the PDFs or the exports.
+
+## Rules it keeps
+
+- Money is whole cents and never a floating point number.
+- Tax is rounded once per tax rate, on the discounted total, then shared over the lines. Rounding each line on its own can be some cents off on a long quote.
+- The final invoice is the quote minus what was already invoiced, so deposit and final add up to the quote to the cent.
+- Invoice numbers have no gaps and no repeats, also when many are issued at once. Issued invoices cannot be changed, not even in the database. A correction is a credit note.
+- Totals on a job are worked out again from its documents under a lock, never added up on the side.
+- Moving a job to production needs an approved quote.
+
+`docs/TRAPS.md` lists the protections, the test for each, and what that test said when the protection was taken out.
+
+## Security
+
+- Every action checks the role on the server, and every record is checked too, so a guessed id gives the same "not found" as one that does not exist.
+- Sessions are random tokens in an HttpOnly, SameSite cookie, Secure in production. Only a hash is stored. Passwords use scrypt. Sign in stops after 10 tries in 15 minutes.
+- Requests that change something must come from the application's own address.
+- The Content-Security-Policy allows no script without the nonce of that page, and no inline styles. Next.js puts its page data in script tags; those carry the nonce.
+- Files are recognised by their content and always offered as a download. Exports put a quote mark in front of cells that a spreadsheet program could run as a formula.
+- Approval links are signed and expire. The demo resets itself, sends no mail and limits what one visitor can change.
+- `npm audit` on 2026-12-21: 0 vulnerabilities. One override lifts an old esbuild under drizzle-kit.
+
+Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. The demo limit is counted per browser cookie, so a visitor who clears cookies gets a new one.
+
+## Speed
+
+20,000 jobs, 40 requests per screen through the real request handler, PGlite, on the machine named in `docs/PERFORMANCE.md`. Network and page rendering are not included. Run `npm run perf` to repeat it.
+
+| Screen | p50 | p95 |
+|---|---|---|
+| Board | 22 ms | 27 ms |
+| Jobs, page 300 | 22 ms | 27 ms |
+| Board, search | 16 ms | 19 ms |
+| Job page | 7 ms | 8 ms |
+| Money | 30 ms | 37 ms |
+
+Exporting all 20,000 jobs to XLSX takes about 1.5 to 2 seconds.
+
+## How it is put together
+
+- `src/domain`: the rules, without framework or database. Money, quotes, ledger, stages, conflicts, reading messy cells.
+- `src/server`: the database, the actions, the API, PDFs and spreadsheets. `actions/index.ts` is the one way in: role, input, then the action.
+- `src/app`: pages. They load data through the same actions and hand it to views.
+- `src/client`: how the browser calls the server. No markup.
+- `src/views`: what is on the screen. No fetching rules, no business rules.
+
+### Dependencies and why
+
+| Package | Why |
+|---|---|
+| next, react, react-dom | Pages and routes |
+| drizzle-orm | Typed, parameterised SQL and migrations |
+| @electric-sql/pglite | PostgreSQL inside the process, so a local run needs no server |
+| pg | The same database on a real server |
+| zod | Checks every input at the boundary |
+| csv-parse, read-excel-file, write-excel-file | Reading and writing spreadsheets |
+| pdfkit | Quotes, invoices and job sheets |
+
+For development: typescript, tsx, vitest, @playwright/test, drizzle-kit, embedded-postgres and types.
+
+## Put it on a server
+
+Copy the names from `.env.example`. `APP_ORIGIN` and `APP_SECRET` are required, and `DATABASE_URL` for PostgreSQL. The first start creates the owner from `OWNER_EMAIL` and `OWNER_PASSWORD`.
+
+```
+docker build -t jobline .
+docker run -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
+```
+
+Put a proxy with HTTPS in front of it.
+
+## Licence
+
+MIT, see `LICENSE`. The Overpass font in `assets/fonts` is under the SIL Open Font License, included next to it.
