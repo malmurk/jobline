@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { strToU8, zipSync } from "fflate";
 
-const visitors = Number(process.argv[2] ?? 30);
+const visitors = Number(process.argv[2] ?? 40);
 const PORT = Number(process.env.LOAD_PORT ?? 4312);
 const base = `http://localhost:${PORT}`;
 const folder = path.join(".data", "load");

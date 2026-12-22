@@ -27,7 +27,7 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 | `npm run e2e` | The story in a real browser, on its own port and database. Uses the Chrome that is installed |
 | `npm run prove` | Takes each protection out of the code in turn and checks that its test fails. Writes `docs/TRAPS.md` |
 | `npm run perf` | Fills a database with 20,000 jobs and times the main screens. Writes `docs/PERFORMANCE.md` |
-| `node scripts/demo-load.mjs` | Lets 30 visitors into the built demo at once and measures memory and disk. Writes `docs/DEMO.md` |
+| `node scripts/demo-load.mjs` | Lets 40 visitors into the built demo at once and measures memory and disk. Writes `docs/DEMO.md` |
 | `npm run docs:api` | Writes `docs/API.md` from the code |
 | `node scripts/shots.mjs` | On a running demo: photographs every screen at 390 and 1280 px into `docs/screens` |
 | `node scripts/lighthouse.mjs` | On a running demo: measures six screens. Writes `docs/LIGHTHOUSE.md` |
