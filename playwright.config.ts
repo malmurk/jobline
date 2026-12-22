@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const PORT = 4311;
+const PORT = Number(process.env.E2E_PORT ?? 4311);
 
 /** Starts its own copy with its own database, so it never touches a demo that is already running. */
 export default defineConfig({

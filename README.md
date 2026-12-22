@@ -23,6 +23,7 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 |---|---|
 | `npm run demo` | Builds when needed and starts the demo |
 | `npm test` | Unit and integration tests. Starts its own PostgreSQL for the tests that need real concurrency |
+| `npm run test:build` | Makes the standalone build next to a planted secret and checks that nothing private is in it |
 | `npm run e2e` | The story in a real browser, on its own port and database. Uses the Chrome that is installed |
 | `npm run prove` | Takes each protection out of the code in turn and checks that its test fails. Writes `docs/TRAPS.md` |
 | `npm run perf` | Fills a database with 20,000 jobs and times the main screens. Writes `docs/PERFORMANCE.md` |
@@ -57,11 +58,12 @@ Open http://localhost:4310 and pick Owner, Office or Crew. The first start build
 - The Content-Security-Policy allows no script without the nonce of that page, and no inline styles. Next.js puts its page data in script tags; those carry the nonce.
 - Files are recognised by their content and always offered as a download. Exports put a quote mark in front of cells that a spreadsheet program could run as a formula.
 - Uploaded spreadsheets are read in a separate process with a limit on memory and time. Rows, cells, text and unpacked size are counted while reading; what the file says about itself is not used.
-- Approval links are signed, last a year at most, and end when the job is closed as lost.
-- In the public demo every visitor works in a copy of the demo company that nobody else can see, and that is deleted after two hours without use. An approval link opens only in the browser that made it. `docs/DEMO.md` has the measurements. The demo sends no mail, and it refuses to start on a database it did not make.
+  Files are read one at a time in fair turns, for 4 seconds at most. Previews, imports, exports and PDFs take turns too, so one person's pile does not keep the others waiting.
+- Approval links are signed, last a year at most, and end when the job is closed as lost: they show nothing and approve nothing.
+- In the public demo every visitor works in a copy of the demo company that nobody else can see, and that is deleted after two hours without use. An approval link opens only in the browser that made it. `docs/DEMO.md` has the measurements. Whoever has no copy can only look: the database itself refuses every change to the original. New copies are limited for each address, with IPv6 counted by its /64 network, and for everybody together. The demo sends no mail, and it refuses to start on a database it did not make.
 - `npm audit` on 2026-12-22: 0 vulnerabilities. One override lifts an old esbuild under drizzle-kit.
 
-Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. A visitor who clears cookies gets a new copy of the demo; the number of copies and the disk space for all of them together have a limit. While somebody guesses at an account more than 100 times in 15 minutes, its owner can sign in only with a browser used before. A sent link has no button of its own to take it back: close the job as lost, or send a newer version, which can still be read but not approved.
+Known limits: a price typed into a title, a note or a file name can be read by crew, and the fields say so. A visitor who clears cookies gets a new copy of the demo; the number of copies, how fast new ones are made, and the disk space for one and for all of them have limits. Somebody with many networks can still take all 40 places for as long as he keeps using them; the others then see a page that says when to try again. While somebody guesses at an account more than 100 times in 15 minutes, its owner can sign in only with a browser used before. A sent link has no button of its own to take it back: close the job as lost, or send a newer version, which can still be read but not approved.
 
 ## Speed
 
@@ -109,16 +111,43 @@ For development: typescript, tsx, vitest, @playwright/test, drizzle-kit, embedde
 
 ## Put it on a server
 
+### For a company
+
 Copy the names from `.env.example`. `APP_ORIGIN` and `APP_SECRET` are required, and `DATABASE_URL` for PostgreSQL. The first start creates the owner from `OWNER_EMAIL` and `OWNER_PASSWORD`.
 
-Set `TRUST_PROXY=1` when the proxy in front adds `X-Forwarded-For`. Without it the application cannot tell addresses apart: guesses at passwords are then limited per account only, and the server says so when it starts. Never set it without such a proxy, because then anyone can invent an address.
+Set `TRUST_PROXY=1` when the proxy in front adds `X-Forwarded-For`. Without it the application cannot tell addresses apart: guesses at passwords are then limited per account only, and the server says so when it starts. A public demo does not start without it. Never set it without such a proxy, because then anyone can invent an address.
+
+Put a proxy with HTTPS in front of it.
+
+### The public demo
+
+These settings are all needed. The server refuses to start when one of the first four is missing.
+
+| Setting | Value |
+|---|---|
+| `DEMO_MODE` | `1` |
+| `APP_ORIGIN` | The address people open, with `https://` and without a path: `https://demo.example.com` |
+| `APP_SECRET` | 32 random characters or more, for example from `openssl rand -hex 32`. Keep it the same between starts |
+| `TRUST_PROXY` | `1` |
+| `DATA_DIR` | A folder of its own, empty at the first start. The Docker image uses `/data`. The database in it is deleted and made again at every start |
+| `DATABASE_URL` | Not set. Together with `DEMO_MODE` the server does not start |
+| `DEMO_RESET_HOURS` | Can stay out. Hours after which a copy goes once its visitor pauses, 6 by default |
+
+And around it:
+
+- **One proxy with HTTPS, and no other way in.** It must add the address of the visitor at the end of `X-Forwarded-For`; nginx does that with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. The port of the application must not be reachable from outside, or anybody can invent an address: publish it as `127.0.0.1:4310:4310`. With a CDN in front, let the proxy put the real address of the visitor there, otherwise all visitors behind the CDN count as a few.
+- **A limit on requests for each address in the proxy**, for example 20 a second with a burst of 60, and 6 MB for the size of a request.
+- **2 GB of memory and 2 GB of disk.** `docs/DEMO.md` has the measurements. The data of all visitors stops at 800 MB, PostgreSQL's log at about 50 MB.
+- **One running server for each `DATA_DIR`.** Stop the old one before the new one starts.
+- `/api/health` answers 200 as long as the server works, also when the demo is full. A full demo answers `/` and `/sign-in` with 503, a plain page and `Retry-After`, and has room again when visitors leave.
 
 ```
 docker build -t jobline .
-docker run --restart unless-stopped -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
+docker run -d --restart unless-stopped --memory 2g -p 127.0.0.1:4310:4310 -v jobline-demo:/data \
+  -e DEMO_MODE=1 -e TRUST_PROXY=1 -e APP_ORIGIN=https://demo.example.com -e APP_SECRET=... jobline
 ```
 
-Put a proxy with HTTPS in front of it.
+To try the image on your own computer, `-e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310` is enough. There is no limit for each address then, only the ones for everybody together.
 
 ## Licence
 

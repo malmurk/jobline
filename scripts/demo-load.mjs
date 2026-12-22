@@ -8,7 +8,7 @@ import path from "node:path";
 import { strToU8, zipSync } from "fflate";
 
 const visitors = Number(process.argv[2] ?? 30);
-const PORT = 4312;
+const PORT = Number(process.env.LOAD_PORT ?? 4312);
 const base = `http://localhost:${PORT}`;
 const folder = path.join(".data", "load");
 // Copies of an earlier run are emptied by the demo itself when it starts.
@@ -55,7 +55,7 @@ async function enter(role) {
       times.push(performance.now() - start);
       return response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     }
-    if (response.status !== 429) throw new Error(`view-as ${response.status}`);
+    if (response.status !== 429 && response.status !== 503) throw new Error(`view-as ${response.status}`);
     turnedAway += 1;
     await sleep(1_000);
   }
@@ -140,7 +140,7 @@ const lines = [
   `| Page while all ${visitors} work at once: typical, 95 of 100 | ${Math.round(at(pages, 0.5))} ms, ${Math.round(at(pages, 0.95))} ms |`,
   `| Uploads asked to wait | ${refusedReads} |`,
   `| Reader of spreadsheets, a separate process that lives for one file: a ${Math.round(worst.length / 1024)} KB file that unpacks to nearly 40 MB | ${reader.code === 0 ? `${reader.memory} MB` : `ended by its limit, code ${reader.code}`} |`, "",
-  "One reader runs at a time, so the most the demo needs with this many visitors is the highest figure plus one reader. The limits (40 copies, 2 hours idle, 800 MB of disk) are in `src/server/demo.ts`.", "",
+  "One reader runs at a time, so the most the demo needs with this many visitors is the highest figure plus one reader. The limits (40 copies, 2 hours idle, 30 MB for a copy, 800 MB for all of them, PostgreSQL's log cut every 16 MB) are in `src/server/demo.ts`.", "",
 ];
 writeFileSync("docs/DEMO.md", lines.join("\n"));
 console.log(lines.slice(6).join("\n"));

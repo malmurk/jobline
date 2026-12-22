@@ -191,17 +191,17 @@ export const mutations: Mutation[] = [
   {
     name: "demo-on-real-data", trap: "Demo mode on a real database", removed: "The check for the mark the demo leaves",
     test: "tests/attacks.test.ts", title: "refuses to start and deletes nothing",
-    edits: one("src/server/demo.ts", "    refuseOthers(folder);\n    const client", "    const client"),
+    edits: one("src/server/demo.ts", "    refuseOthers(folder);\n    startOver", "    startOver"),
   },
   {
     name: "demo-shared", trap: "Demo visitors see each other", removed: "Every request goes to the visitor's own copy",
     test: "tests/attacks.test.ts", title: "never see what another visitor",
-    edits: one("src/server/demo.ts", "const schema = newName();\n      await this.fill(schema, this.template.schema);", "const schema = this.template.schema;"),
+    edits: one("src/server/demo.ts", "const schema = newName();\n    await this.fill(schema, this.template.schema);", "const schema = this.template.schema;"),
   },
   {
     name: "demo-schema-leak", trap: "Two copies in one database mix", removed: "Every call names its schema inside its own transaction",
     test: "tests/demo.test.ts", title: "does not mix with another one",
-    edits: one("src/server/db/client.ts", "set local search_path to \"${name}\", public`);\n    return run(tx);\n  });\n  const view = { transaction: inside, query: (...call: Parameters<PGlite[\"query\"]>) => inside((tx) => tx.query(...call)) };", "set search_path to \"${name}\", public`);\n    return run(tx);\n  });\n  const view = { transaction: inside, query: (...call: Parameters<PGlite[\"query\"]>) => client.query(...call) };"),
+    edits: one("src/server/db/client.ts", "set local search_path to \"${name}\", public`);\n    if (access === \"read only\") await tx.query(\"set transaction read only\");\n    return run(tx);\n  });\n  const view = { transaction: inside, query: (...call: Parameters<PGlite[\"query\"]>) => inside((tx) => tx.query(...call)) };", "set search_path to \"${name}\", public`);\n    return run(tx);\n  });\n  const view = { transaction: inside, query: (...call: Parameters<PGlite[\"query\"]>) => client.query(...call) };"),
   },
   {
     name: "demo-size-of-changes", trap: "Disk filled by large changes", removed: "Changes are counted by their size",
@@ -217,6 +217,76 @@ export const mutations: Mutation[] = [
     name: "approvals-shared", trap: "Made-up links use up the approvals", removed: "The link is checked before it is counted",
     test: "tests/attacks.test.ts", title: "made-up approval links",
     edits: one("src/server/actions/index.ts", "`quote:${readApprovalToken(caller.config.secret, (parsed.data as { token: string }).token, caller.now)}`", "`unknown`"),
+  },
+  {
+    name: "original-writable", trap: "A stranger changes what every new visitor gets", removed: "PostgreSQL refuses every change to the original",
+    test: "tests/hosting.test.ts", title: "cannot be changed by any action or route",
+    edits: one("src/server/db/client.ts", "if (access === \"read only\") await tx.query(\"set transaction read only\");", ""),
+  },
+  {
+    name: "log-without-end", trap: "PostgreSQL's log fills the disk", removed: "The log is cut every 16 MB",
+    test: "tests/hosting.test.ts", title: "holds a short log",
+    edits: one("src/server/demo.ts", "if (Number(rows[0]!.bytes) > DEMO.logBytes) await this.cutLog();", ""),
+  },
+  {
+    name: "log-counted", trap: "Ordinary visits fill the demo for good", removed: "The log does not count as data",
+    test: "tests/hosting.test.ts", title: "holds a short log",
+    edits: one("src/server/demo.ts", "if (e.name === \"pg_wal\") return 0;", ""),
+  },
+  {
+    name: "copy-without-limit", trap: "One visitor fills the demo for all", removed: "The limit on the space of one copy",
+    test: "tests/hosting.test.ts", title: "is limited for each copy",
+    edits: one("src/server/demo.ts", "if ((await copy.size.bytes) >= most) throw", "if (false) throw"),
+  },
+  {
+    name: "copies-without-pause", trap: "One address opens copies without end", removed: "The limit on new copies for one address",
+    test: "tests/hosting.test.ts", title: "are limited for one address by the hour",
+    edits: one("src/server/demo.ts", "if (mine) return new AppError", "if (false) return new AppError"),
+  },
+  {
+    name: "copies-in-all", trap: "Many addresses open copies without end", removed: "The limit on new copies for everybody together",
+    test: "tests/hosting.test.ts", title: "are limited for everybody together",
+    edits: one("src/server/demo.ts", "return all ? full(", "return false ? full("),
+  },
+  {
+    name: "ipv6-one-by-one", trap: "One IPv6 connection takes every place", removed: "IPv6 counts by its /64 network",
+    test: "tests/hosting.test.ts", title: "8 places for one IPv6 network",
+    edits: one("src/server/visitor.ts", "return `${groups.slice(0, 4).join(\":\")}::/64`;", "return groups.join(\":\");"),
+  },
+  {
+    name: "public-without-proxy", trap: "One person takes every place", removed: "A public demo starts only behind a trusted proxy",
+    test: "tests/hosting.test.ts", title: "need a proxy that names the address",
+    edits: one("src/server/config.ts", "if (env.DEMO_MODE === \"1\" && env.TRUST_PROXY !== \"1\") {", "if (false) {"),
+  },
+  {
+    name: "turns-first-come", trap: "One visitor's files block the import for all", removed: "Next is whoever was served longest ago",
+    test: "tests/hosting.test.ts", title: "pile of slow files",
+    edits: one("src/server/limits.ts", "(last(b) < last(a) ? b : a)", "a"),
+  },
+  {
+    name: "turns-without-limit", trap: "One visitor's files block the import for all", removed: "Each visitor and network can have only a few files in line",
+    test: "tests/hosting.test.ts", title: "pile of slow files",
+    edits: one("src/server/limits.ts", "if (inside.length >= inAll || inside.filter((w) => w.person === who.person).length >= perPerson || inside.filter((w) => w.network === who.network).length >= perNetwork) {", "if (inside.length >= inAll) {"),
+  },
+  {
+    name: "heavy-all-at-once", trap: "Previews, exports and PDFs block the server", removed: "Heavy routes wait for their turn",
+    test: "tests/hosting.test.ts", title: "previews, exports and PDFs",
+    edits: one("src/server/http.ts", "route.heavy ? turns.heavy", "false ? turns.heavy"),
+  },
+  {
+    name: "error-by-class", trap: "A full demo answers 500", removed: "Errors are recognised by name, across bundles",
+    test: "tests/hosting.test.ts", title: "comes from another bundle",
+    edits: one("src/server/errors.ts", "error instanceof Error && error.name === \"AppError\"", "error instanceof AppError"),
+  },
+  {
+    name: "mark-too-late", trap: "A first start that was cut off blocks the next", removed: "The mark is written before the database, and every start makes that new",
+    test: "tests/hosting.test.ts", title: "is repaired by the next one",
+    edits: one("src/server/demo.ts", "    startOver(folder);\n    const client = await startPglite(folder);", "    const client = await startPglite(folder);\n    startOver(folder);"),
+  },
+  {
+    name: "lost-link-approves", trap: "A link that cannot be taken back", removed: "The link of a lost job cannot decide",
+    test: "tests/hosting.test.ts", title: "cannot approve or decline",
+    edits: one("src/server/actions/quotes.ts", "if (throughLink && job.outcome === \"lost\") throw withdrawn();", ""),
   },
   {
     name: "lost-link", trap: "A link that cannot be taken back", removed: "A job closed as lost ends its links",

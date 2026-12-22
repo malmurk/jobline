@@ -194,6 +194,9 @@ describe("the disk (N2)", () => {
     for (let i = 0; i < 40; i++) { await demo.make(`v${i}`, null); await demo.hasRoom(); pass(1); }
     expect(size(path.join(folder, "pg_wal")) / MB).toBeLessThan(80);
     expect(await demo.hasRoom()).toBe(true);
+    Object.assign(DEMO, { bytes: size(folder, "pg_wal") + 5 * MB });
+    (demo as unknown as { size: { at: number } }).size.at = 0;
+    expect(await demo.hasRoom()).toBe(true);
     await demo.close();
     // And a restart leaves nothing of the earlier visitors behind.
     const again = await openDemo(folder);
@@ -283,6 +286,15 @@ describe("new copies (N3, N4)", () => {
     expect(Number(refused.headers.get("retry-after"))).toBeLessThanOrEqual(180);
     pass(4);
     await enter(server, "198.51.100.5");
+  });
+
+  it("asked for by one address in a pile leave a place in line for others", async () => {
+    pass(300);
+    const pile = Array.from({ length: 12 }, () => visit(server, "198.51.100.66"));
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await visit(server, "203.0.113.8")).status).toBe(200);
+    const answers = await Promise.all(pile.map(answer));
+    expect([answers.filter((a) => a === "200 ok").length, answers.filter((a) => a === "429 demo_busy").length]).toEqual([6, 6]);
   });
 
   it("are not made for a visitor who reloads, opens tabs or changes the role, however often", async () => {

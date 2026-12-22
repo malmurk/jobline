@@ -23,6 +23,8 @@ export const DEMO = {
   newPerAddress: { most: 30, ms: 60 * MINUTE },
   /** New copies for everybody together. Making one keeps the server busy for a third of a second. */
   newInAll: { most: 60, ms: 3 * MINUTE },
+  /** New copies waiting to be made. One network gets half of it, so there is always a place in line for somebody else. */
+  waiting: 12,
   /** The database folder without PostgreSQL's own log. Above this nobody can add anything until copies expire. */
   bytes: 800 * MB,
   /** One copy. Above this its visitor cannot change anything more, and the others do not notice. */
@@ -71,7 +73,8 @@ export class DemoCopies {
   private readonly copies = new Map<string, Copy>();
   private template!: { schema: string; db: Db; madeAt: number };
   private line: Promise<unknown> = Promise.resolve();
-  private inLine = 0;
+  /** The networks of those who wait for a new copy. */
+  private readonly waiting: (string | null)[] = [];
   private dropped = 0;
   private size = { at: 0, bytes: Promise.resolve(0) };
   private readonly made = new Rate();
@@ -114,16 +117,19 @@ export class DemoCopies {
   async make(visitorId: string, address: string | null): Promise<Db> {
     const tooMany = this.tooMany(address);
     if (tooMany) throw tooMany;
-    if (this.inLine >= 6) throw new AppError(429, "demo_busy", "Many people are opening the demo right now. Try again in a moment.", undefined, 3);
+    if (this.waiting.length >= DEMO.waiting || this.waiting.filter((w) => w === address).length >= DEMO.waiting / 2) throw new AppError(429, "demo_busy", "Many people are opening the demo right now. Try again in a moment.", undefined, 3);
     const names = [EVERYBODY, ...(address === null ? [] : [address])];
     const asked = this.clock().getTime();
     // Counted before the work, so requests that arrive together cannot slip under the limit.
     for (const name of names) this.made.add(name, asked);
+    this.waiting.push(address);
     try {
       return await this.next(() => this.enter(visitorId, address));
     } catch (error) {
       for (const name of names) this.made.takeBack(name, asked);
       throw error;
+    } finally {
+      this.waiting.splice(this.waiting.indexOf(address), 1);
     }
   }
 
@@ -284,8 +290,7 @@ export class DemoCopies {
   }
 
   private next<T>(task: () => Promise<T>): Promise<T> {
-    this.inLine += 1;
-    const done = this.line.then(task, task).finally(() => { this.inLine -= 1; });
+    const done = this.line.then(task, task);
     this.line = done.catch(() => undefined);
     return done;
   }

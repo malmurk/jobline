@@ -1,5 +1,5 @@
 # docker build -t jobline .
-# docker run --restart unless-stopped -p 4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline
+# docker run --restart unless-stopped -p 127.0.0.1:4310:4310 -e DEMO_MODE=1 -e APP_ORIGIN=http://localhost:4310 jobline   (on a server: see the README)
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

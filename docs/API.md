@@ -6,7 +6,8 @@ All amounts are whole cents, all rates are basis points (2000 is 20%), quantitie
 
 Requests that change something must send an `Origin` header equal to the address of the application. Errors look like
 `{ "error": { "code", "message", "details"? } }`. Any call can answer `401 sign_in`, `403 not_allowed`, `403 other_site`, `404 not_found`, `422 invalid_input`,
-`429 demo_limit` (demo mode only) and `500 server_error`.
+`429 busy` (too much heavy work at once) and `500 server_error`. In demo mode also `403 no_copy`, `429 demo_limit`, `429 demo_busy` and `503 demo_full`.
+A `Retry-After` header says when it is worth trying again.
 
 ## Routes
 
@@ -395,7 +396,7 @@ Check an uploaded spreadsheet with the chosen columns and fixes. Changes nothing
 
 Who: owner, office. Reads only.
 
-Errors: `not_found`, `columns_missing`.
+Errors: `not_found`, `columns_missing`, `busy`.
 
 | Field | Needed | Value |
 |---|---|---|
@@ -416,7 +417,7 @@ Import the checked spreadsheet in one transaction: all rows or none. Rows import
 
 Who: owner, office. Changes data.
 
-Errors: `not_found`, `columns_missing`, `already_committed`, `rows_blocked`, `customers_unanswered`, `demo_limit`.
+Errors: `not_found`, `columns_missing`, `already_committed`, `rows_blocked`, `customers_unanswered`, `demo_limit`, `busy`.
 
 | Field | Needed | Value |
 |---|---|---|
