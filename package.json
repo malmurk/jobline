@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "next dev -p 4310",
     "build": "next build",
+    "postbuild": "node scripts/after-build.mjs",
+    "test:build": "node scripts/test-build.mjs",
     "start": "next start -p 4310",
     "demo": "node scripts/demo.mjs",
     "typecheck": "tsc --noEmit",
