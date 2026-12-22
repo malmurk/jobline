@@ -11,6 +11,7 @@ import { customers, imports, jobs } from "../db/schema";
 import { readSpreadsheet } from "../documents/sheets";
 import { cleanFileName } from "../documents/files";
 import { AppError, notFound } from "../errors";
+import type { Who } from "../limits";
 import { insertBundles, insertMany, type JobBundle } from "../jobs/bulk";
 import { searchTextFor, takeNumbers } from "../jobs/store";
 import { sha256 } from "../tokens";
@@ -20,8 +21,8 @@ import { documentNumber, seriesFor } from "./invoices";
 export const DEMO_IMPORT_ROWS = 1_000;
 
 /** Called by the upload route once the file has been received. `count` hears how much is stored: a small file can unpack to a lot. */
-export async function startImport({ db, actor, now, settings }: Context, fileName: string, bytes: Uint8Array, count: (stored: number) => Promise<void>) {
-  const sheet = await readSpreadsheet(bytes);
+export async function startImport({ db, actor, now, settings }: Context, fileName: string, bytes: Uint8Array, count: (stored: number) => Promise<void>, who: Who = { person: actor.id, network: actor.id }) {
+  const sheet = await readSpreadsheet(bytes, undefined, who);
   await count(sheet.reduce((all, row) => row.reduce<number>((n, c) => n + text(c).length, all), 0));
   const headerRow = findHeaderRow(sheet);
   const [row] = await db.insert(imports).values({ fileName: cleanFileName(fileName), sheet, headerRow, uploadedBy: actor.id, createdAt: now }).returning({ id: imports.id });
@@ -60,7 +61,7 @@ async function build(db: Db, importId: string, chosen: ImportOptions) {
 
 export const preview = staff({
   summary: "Check an uploaded spreadsheet with the chosen columns and fixes. Changes nothing. `issues` marks each problem cell",
-  roles: OFFICE, writes: false, errors: ["not_found", "columns_missing"],
+  roles: OFFICE, writes: false, heavy: true, errors: ["not_found", "columns_missing", "busy"],
   input: options.extend({ importId: uuid, onlyProblems: z.boolean().default(false), ...page.shape }),
   async run({ db }, { importId, onlyProblems, limit, offset, ...chosen }) {
     const { file, preview: p, fresh } = await build(db, importId, chosen);
@@ -93,8 +94,8 @@ export const preview = staff({
 
 export const commit = staff({
   summary: "Import the checked spreadsheet in one transaction: all rows or none. Rows imported before are left alone",
-  roles: OFFICE, writes: true,
-  errors: ["not_found", "columns_missing", "already_committed", "rows_blocked", "customers_unanswered", "demo_limit"],
+  roles: OFFICE, writes: true, heavy: true,
+  errors: ["not_found", "columns_missing", "already_committed", "rows_blocked", "customers_unanswered", "demo_limit", "busy"],
   input: options.extend({ importId: uuid }),
   async run(context, { importId, ...chosen }) {
     const { db, now, config } = context;

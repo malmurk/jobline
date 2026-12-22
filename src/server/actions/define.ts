@@ -31,6 +31,8 @@ interface Common<S extends z.ZodType> {
   input: S;
   /** True when it changes data. Counts towards the demo cap. */
   writes: boolean;
+  /** Works through a whole spreadsheet. These wait for their turn, see limits.ts. */
+  heavy?: true;
   /** Error codes it can answer with, on top of the general ones. */
   errors: readonly string[];
 }

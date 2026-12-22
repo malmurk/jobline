@@ -3,6 +3,7 @@ import path from "node:path";
 import writeXlsxFile, { type Row } from "write-excel-file/node";
 import type { RawCell } from "@/domain/import/cells";
 import { AppError } from "../errors";
+import { turns, type Who } from "../limits";
 
 export const MAX_SHEET_BYTES = 5 * 1024 * 1024;
 export const MAX_SHEET_ROWS = 5_000;
@@ -15,7 +16,7 @@ const LIMITS = {
   /** All cells together, in characters. A text shared by many cells counts for each of them. */
   text: 10_000_000, unpacked: 40 * 1024 * 1024, cells: 1_000_000,
 };
-export const READER = { memoryMb: 256, ms: 6_000 };
+export const READER = { memoryMb: 256, ms: 4_000 };
 const MAX_ANSWER = 64 * 1024 * 1024;
 
 const refusals: Record<string, () => AppError> = {
@@ -25,22 +26,6 @@ const refusals: Record<string, () => AppError> = {
   unpacked: () => new AppError(413, "file_too_large", "This spreadsheet is too large when unpacked."),
   unreadable: () => new AppError(415, "sheet_unreadable", "This file could not be read. Save it as XLSX or CSV and try again."),
 };
-
-/** One file is read at a time: the worst one takes about 300 MB, and a crowd of them must not add up. A normal file takes a tenth of a second. */
-let busy = false;
-const waiting: (() => void)[] = [];
-async function inTurn<T>(task: () => Promise<T>): Promise<T> {
-  if (!busy) busy = true;
-  else if (waiting.length >= 10) throw new AppError(429, "busy", "Many files are being read right now. Try again in a moment.");
-  else await new Promise<void>((resolve) => waiting.push(resolve));
-  try {
-    return await task();
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else busy = false;
-  }
-}
 
 interface Answer {
   rows?: RawCell[][];
@@ -73,9 +58,10 @@ function readApart(bytes: Uint8Array, { memoryMb, ms }: typeof READER): Promise<
   });
 }
 
-export async function readSpreadsheet(bytes: Uint8Array, limits = READER): Promise<RawCell[][]> {
+/** One file at a time, in fair turns. A normal one takes a tenth of a second, and none takes longer than the limit. */
+export async function readSpreadsheet(bytes: Uint8Array, limits = READER, who: Who = { person: "nobody", network: "nobody" }): Promise<RawCell[][]> {
   if (bytes.length > MAX_SHEET_BYTES) throw new AppError(413, "file_too_large", "A spreadsheet can be up to 5 MB.");
-  const { rows, refused } = await inTurn(() => readApart(bytes, limits));
+  const { rows, refused } = await turns.sheets.run(who, () => readApart(bytes, limits));
   if (!rows) throw (refusals[refused ?? ""] ?? refusals.unreadable!)();
   if (rows.length < 2) throw new AppError(422, "sheet_empty", "This file has no rows under the header.");
   return rows;

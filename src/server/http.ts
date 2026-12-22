@@ -7,34 +7,32 @@ import { countDemoUse, publicContext, runAction, staffContext, type Caller } fro
 import { startImport } from "./actions/imports";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
-import type { DemoCopies } from "./demo";
+import { DEMO, type DemoCopies } from "./demo";
 import { exportInput, exportList } from "./documents/exports";
 import { addFile, MAX_FILE_BYTES, readFile } from "./documents/files";
 import { invoicePdf, jobSheetPdf, publicQuotePdf, quotePdf, type PdfFile } from "./documents/pdf";
-import { AppError } from "./errors";
+import { AppError, isAppError, postgresCode } from "./errors";
+import { turns } from "./limits";
 import { login, logout, SESSION_DAYS, viewAs, whoIs } from "./session";
+import { networkFrom, visitorCookie, visitorIdFrom } from "./visitor";
 
 export interface Server {
-  /** In the demo this is the untouched company, for requests from nobody in particular. */
+  /** In the demo this is the untouched company, for requests from nobody in particular. It can only be read. */
   db: Db;
   demo?: DemoCopies;
   config: Config;
   clock: () => Date;
 }
 
+/** PostgreSQL's code for a change in a transaction that may only read. */
+const READ_ONLY = "25006";
 const MAX_JSON = 2 * 1024 * 1024;
 const MAX_FORM = MAX_FILE_BYTES + 64 * 1024;
 
 const cookieName = (config: Config) => (config.secureCookies ? "__Host-jobline" : "jobline");
-
-const visitorCookie = (config: Config) => (config.secureCookies ? "__Host-jobline_visitor" : "jobline_visitor");
 /** Set after a sign-in. See login in session.ts. */
 const DEVICE_COOKIE = "jobline_device";
 const DEVICE_DAYS = 365;
-
-/** The address the proxy saw. Without a trusted proxy the header is whatever the sender typed. */
-const addressOf = (request: Request, config: Config): string | null =>
-  (config.trustProxy ? request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null : null);
 
 const setCookie = (config: Config, name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${config.secureCookies ? "; Secure" : ""}`;
@@ -50,12 +48,19 @@ export function readCookie(header: string | null, name: string): string | undefi
 export async function callerFrom(server: Server, headers: Headers): Promise<Caller> {
   const cookies = headers.get("cookie");
   const now = server.clock();
-  const visitor = readCookie(cookies, visitorCookie(server.config));
-  const visitorId = visitor && /^[\w-]{1,64}$/.test(visitor) ? visitor : null;
-  // Everything a request does goes through this one database, so a visitor has no way into another copy.
-  const db = server.demo?.find(visitorId) ?? server.db;
+  const visitorId = visitorIdFrom(readCookie(cookies, visitorCookie(server.config)));
+  // Everything a request does goes through this one database, so a visitor has no way into another copy,
+  // and whoever has none of his own gets the original, which cannot be written to.
+  const own = server.demo?.find(visitorId) ?? null;
+  const db = own ?? server.db;
   const actor = await whoIs(db, readCookie(cookies, cookieName(server.config)), now);
-  return { db, config: server.config, actor, now, visitorId, ...(server.demo ? { hasRoom: () => server.demo!.hasRoom() } : {}) };
+  const network = networkFrom(headers, server.config);
+  // An invented visitor cookie names nobody.
+  const person = own ? `visitor ${visitorId}` : actor ? `user ${actor.id}` : network ?? "nobody";
+  return {
+    db, config: server.config, actor, now, visitorId, who: { person, network: network ?? person },
+    ...(server.demo ? { checkRoom: () => server.demo!.checkRoom(visitorId) } : {}),
+  };
 }
 
 /** A browser always sends Origin on a POST. Anything that is not our own page is refused, with or without cookies. */
@@ -94,7 +99,7 @@ async function readJson<S extends z.ZodType>(request: Request, schema: S): Promi
   try {
     value = JSON.parse(new TextDecoder().decode(await readBody(request, MAX_JSON)) || "{}");
   } catch (error) {
-    throw error instanceof AppError ? error : new AppError(400, "not_json", "This is not valid JSON.");
+    throw isAppError(error) ? error : new AppError(400, "not_json", "This is not valid JSON.");
   }
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new AppError(422, "invalid_input", "Some fields are not right.");
@@ -144,6 +149,8 @@ interface Route {
   label: string;
   access: string;
   summary: string;
+  /** Makes a file from many rows. These wait for their turn, see limits.ts. */
+  heavy?: true;
   run(server: Server, request: Request, caller: Caller, part: string | undefined): Promise<Response>;
 }
 
@@ -160,8 +167,9 @@ export const routes: Route[] = [
     method: "POST", path: /^\/api\/session$/, label: "/api/session", access: "public", summary: "Sign in with { email, password }. Sets the session cookie",
     async run(server, request, caller) {
       const input = await readJson(request, z.object({ email: z.string().max(200), password: z.string().max(200) }));
+      await server.demo?.checkCopy(caller.visitorId ?? null, DEMO.copyBytes + DEMO.sessionBytes);
       const device = readCookie(request.headers.get("cookie"), DEVICE_COOKIE);
-      const signedIn = await login(caller.db, server.config.secret, { ...input, device, ip: addressOf(request, server.config) }, caller.now);
+      const signedIn = await login(caller.db, server.config.secret, { ...input, device, ip: networkFrom(request.headers, server.config) }, caller.now);
       return json({ ok: true }, 200, [
         setCookie(server.config, cookieName(server.config), signedIn.token, SESSION_DAYS * 86_400),
         setCookie(server.config, DEVICE_COOKIE, signedIn.device, DEVICE_DAYS * 86_400),
@@ -172,7 +180,8 @@ export const routes: Route[] = [
     method: "DELETE", path: /^\/api\/session$/, label: "/api/session", access: "signed in", summary: "Sign out",
     async run(server, request, caller) {
       const token = readCookie(request.headers.get("cookie"), cookieName(server.config));
-      if (token) await logout(caller.db, token);
+      // Without an actor there is no such session, and in the demo perhaps no copy any more.
+      if (token && caller.actor) await logout(caller.db, token);
       return json({ ok: true }, 200, [setCookie(server.config, cookieName(server.config), "", 0)]);
     },
   },
@@ -183,7 +192,8 @@ export const routes: Route[] = [
       // Only an id that already has a copy is kept. Any other becomes a new random one, so nobody can choose it.
       const own = server.demo ? server.demo.find(caller.visitorId ?? null) : caller.db;
       const visitor = own && caller.visitorId ? caller.visitorId : randomUUID();
-      const db = own ?? await server.demo!.make(visitor, addressOf(request, server.config));
+      if (own) await server.demo?.checkCopy(visitor, DEMO.copyBytes + DEMO.sessionBytes);
+      const db = own ?? await server.demo!.make(visitor, networkFrom(request.headers, server.config));
       const token = await viewAs(db, server.config, role, visitor, caller.now);
       return json({ role }, 200, [
         setCookie(server.config, cookieName(server.config), token, SESSION_DAYS * 86_400),
@@ -214,24 +224,24 @@ export const routes: Route[] = [
       if (context.actor.role === "crew") throw new AppError(403, "not_allowed", "You do not have access to this.");
       const upload = await readUpload(request);
       await countDemoUse(caller, upload.bytes.length);
-      const started = await startImport(context, upload.name, upload.bytes, (stored) => countDemoUse(caller, stored));
+      const started = await startImport(context, upload.name, upload.bytes, (stored) => countDemoUse(caller, stored), caller.who);
       return json(started);
     },
   },
   {
-    method: "GET", path: /^\/api\/quotes\/([^/]+)\/pdf$/, label: "/api/quotes/{quoteId}/pdf", access: "owner, office", summary: "Quote as PDF",
+    method: "GET", path: /^\/api\/quotes\/([^/]+)\/pdf$/, label: "/api/quotes/{quoteId}/pdf", access: "owner, office", summary: "Quote as PDF", heavy: true,
     run: async (_s, _r, caller, quoteId) => pdf(await quotePdf(await staffContext(caller), needId(quoteId))),
   },
   {
-    method: "GET", path: /^\/api\/invoices\/([^/]+)\/pdf$/, label: "/api/invoices/{invoiceId}/pdf", access: "owner, office", summary: "Invoice or credit note as PDF",
+    method: "GET", path: /^\/api\/invoices\/([^/]+)\/pdf$/, label: "/api/invoices/{invoiceId}/pdf", access: "owner, office", summary: "Invoice or credit note as PDF", heavy: true,
     run: async (_s, _r, caller, invoiceId) => pdf(await invoicePdf(await staffContext(caller), needId(invoiceId))),
   },
   {
-    method: "GET", path: /^\/api\/jobs\/([^/]+)\/pdf$/, label: "/api/jobs/{jobId}/pdf", access: "owner, office, crew on own jobs", summary: "Job sheet for the workshop as PDF, without prices",
+    method: "GET", path: /^\/api\/jobs\/([^/]+)\/pdf$/, label: "/api/jobs/{jobId}/pdf", access: "owner, office, crew on own jobs", summary: "Job sheet for the workshop as PDF, without prices", heavy: true,
     run: async (_s, _r, caller, jobId) => pdf(await jobSheetPdf(await staffContext(caller), needId(jobId))),
   },
   {
-    method: "GET", path: /^\/api\/public\/quote-pdf$/, label: "/api/public/quote-pdf?token=", access: "public with a valid approval token", summary: "The customer's copy of the quote as PDF",
+    method: "GET", path: /^\/api\/public\/quote-pdf$/, label: "/api/public/quote-pdf?token=", access: "public with a valid approval token", summary: "The customer's copy of the quote as PDF", heavy: true,
     run: async (_s, request, caller) => pdf(await publicQuotePdf(await publicContext(caller), new URL(request.url).searchParams.get("token") ?? "")),
   },
   {
@@ -244,7 +254,7 @@ export const routes: Route[] = [
   },
   {
     method: "GET", path: /^\/api\/export$/, label: "/api/export?list=", access: "owner, office; crew only list=jobs, own jobs, no prices",
-    summary: "Any list as XLSX: jobs, customers, invoices, payments or money. Jobs also take search, stage, late=true, assigneeId and customerId",
+    summary: "Any list as XLSX: jobs, customers, invoices, payments or money. Jobs also take search, stage, late=true, assigneeId and customerId", heavy: true,
     async run(_s, request, caller) {
       const context = await staffContext(caller);
       const query = Object.fromEntries(new URL(request.url).searchParams);
@@ -263,13 +273,19 @@ export async function handleApi(server: Server, request: Request): Promise<Respo
       const match = route.method === request.method ? route.path.exec(pathname) : null;
       if (!match) continue;
       if (route.method !== "GET") refuseOtherSites(request, server.config);
-      return await route.run(server, request, await callerFrom(server, request.headers), match[1]);
+      const caller = await callerFrom(server, request.headers);
+      const run = () => route.run(server, request, caller, match[1]);
+      return await (route.heavy ? turns.heavy.run(caller.who!, run, server.config.demo) : run());
     }
     throw new AppError(404, "not_found", "Not found.");
   } catch (error) {
-    if (error instanceof AppError) {
-      return json({ error: { code: error.code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) } }, error.status);
+    if (isAppError(error)) {
+      const response = json({ error: { code: error.code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) } }, error.status);
+      if (error.retryAfter) response.headers.set("retry-after", String(error.retryAfter));
+      return response;
     }
+    // The one place for all of them: any change by somebody without a copy of the demo ends here, see untouched in demo.ts.
+    if (postgresCode(error) === READ_ONLY) return json({ error: { code: "no_copy", message: "This can only be changed in the browser that opened the demo. Open the demo first." } }, 403);
     console.error(error);
     return json({ error: { code: "server_error", message: "Something went wrong. Nothing was saved." } }, 500);
   }

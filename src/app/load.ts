@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { call, type ActionInput, type ActionName, type ActionResult } from "@/server/actions";
 import { uuid } from "@/server/actions/define";
-import { AppError } from "@/server/errors";
+import { isAppError } from "@/server/errors";
 import { callerFrom } from "@/server/http";
 import { getServer } from "@/server/start";
 
@@ -25,7 +25,7 @@ export async function load<N extends ActionName>(name: N, input: ActionInput<N>)
   try {
     return await call(who, name, input);
   } catch (error) {
-    if (!(error instanceof AppError)) throw error;
+    if (!isAppError(error)) throw error;
     if (error.status === 401) redirect("/sign-in");
     notFound();
   }

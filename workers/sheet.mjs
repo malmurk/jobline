@@ -149,10 +149,13 @@ function relations(xml, folder) {
   return found;
 }
 
+/** Spreadsheet programs stop at 255 characters. Without an end, two million brackets keep the pattern below busy for minutes. */
+const LONGEST_FORMAT = 255;
+
 /** Whether a number format shows a day. "d" and "y" are enough, and "m" when it is not minutes. */
 function showsDate(id, code) {
   if (code === undefined) return (id >= 14 && id <= 17) || id === 22 || (id >= 27 && id <= 36) || (id >= 50 && id <= 58);
-  const plain = code.replace(/"[^"]*"|\\.|\[[^\]]*\]|_.|\*./g, "").split(";")[0].toLowerCase();
+  const plain = code.slice(0, LONGEST_FORMAT).replace(/"[^"]*"|\\.|\[[^\]]*\]|_.|\*./g, "").split(";")[0].toLowerCase();
   return !plain.includes("general") && (/[dy]/.test(plain) || (plain.includes("m") && !/[hs]/.test(plain)));
 }
 
@@ -168,7 +171,12 @@ function dateStyles(xml) {
     },
     close: (tag) => inside.delete(tag),
   });
-  return dates.map((id) => showsDate(id, codes.get(id)));
+  // Millions of cells can point to one format, so each is looked at once.
+  const known = new Map();
+  return dates.map((id) => {
+    if (!known.has(id)) known.set(id, showsDate(id, codes.get(id)));
+    return known.get(id);
+  });
 }
 
 /** The text of <t> parts. Reading aids for Japanese (<rPh>) are not part of the text. */

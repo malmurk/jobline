@@ -139,10 +139,11 @@ export const link = staff({
   },
 });
 
-async function decide(context: PublicContext, id: string, approve: boolean, by: string, actorName: string) {
+async function decide(context: PublicContext, id: string, approve: boolean, by: string, actorName: string, throughLink = false) {
   const { db, now, today } = context;
   return db.transaction(async (tx) => {
     const { job, quote } = await lockQuote(tx, id);
+    if (throughLink && job.outcome === "lost") throw withdrawn();
     const wanted = approve ? "approved" : "declined";
     if (quote.status === wanted) return { status: quote.status };
     if (quote.status !== "sent") {
@@ -207,6 +208,6 @@ export const publicDecide = open({
   input: z.object({ token, approve: z.boolean(), name: required(200) }),
   async run(context, input) {
     const id = readApprovalToken(context.config.secret, input.token, context.now);
-    return decide(context, id, input.approve, input.name, `${input.name} (customer)`);
+    return decide(context, id, input.approve, input.name, `${input.name} (customer)`, true);
   },
 });

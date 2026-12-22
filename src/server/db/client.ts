@@ -35,11 +35,15 @@ export function tablesFor(name: string): string {
     .replace(/CREATE EXTENSION[^;]*;/gi, "").replaceAll('"public".', `"${name}".`);
 }
 
-/** The application's tables in one schema. Every call says which schema it means, so two of these on one database never mix. */
-export async function schemaDb(client: PGlite, name: string): Promise<Db> {
+/**
+ * The application's tables in one schema. Every call says which schema it means, so two of these on one database never mix.
+ * With "read only" PostgreSQL itself refuses every change, whatever the code above it does.
+ */
+export async function schemaDb(client: PGlite, name: string, access: "read write" | "read only" = "read write"): Promise<Db> {
   const { drizzle } = await import("drizzle-orm/pglite");
   const inside: PGlite["transaction"] = (run) => client.transaction(async (tx) => {
     await tx.query(`set local search_path to "${name}", public`);
+    if (access === "read only") await tx.query("set transaction read only");
     return run(tx);
   });
   const view = { transaction: inside, query: (...call: Parameters<PGlite["query"]>) => inside((tx) => tx.query(...call)) };

@@ -6,6 +6,7 @@ import type { Db } from "../db/client";
 import { demoUsage, settings } from "../db/schema";
 import { removeFile } from "../documents/files";
 import { AppError, postgresCode } from "../errors";
+import { turns, type Who } from "../limits";
 import { readApprovalToken } from "../tokens";
 import type { Actor, Context, PublicAction, PublicContext, StaffAction } from "./define";
 import * as imports from "./imports";
@@ -65,8 +66,10 @@ export interface Caller {
   /** Demo visitor behind the call, also when nobody is signed in. */
   visitorId?: string | null;
   now: Date;
-  /** Demo only: false once the disk space for all visitors is used up. */
-  hasRoom?: () => Promise<boolean>;
+  /** Demo only: refuses a change once the disk space of this visitor or of all together is used up. */
+  checkRoom?: () => Promise<void>;
+  /** Whose turn it is for heavy work. */
+  who?: Who;
 }
 
 export const DEMO_WRITES = 300;
@@ -87,9 +90,9 @@ export async function staffContext(caller: Caller): Promise<Context> {
 export { publicContext };
 
 /** The public demo gives each visitor a limited number of changes. */
-export async function countDemoUse({ db, config, actor, visitorId, hasRoom }: Caller, uploadBytes = 0, id = actor?.visitorId ?? visitorId ?? "unknown"): Promise<void> {
+export async function countDemoUse({ db, config, actor, visitorId, checkRoom }: Caller, uploadBytes = 0, id = actor?.visitorId ?? visitorId ?? "unknown"): Promise<void> {
   if (!config.demo) return;
-  if (hasRoom && !(await hasRoom())) throw new AppError(429, "demo_limit", "The demo is full. Try again in an hour.");
+  await checkRoom?.();
   const [row] = await db.insert(demoUsage).values({ visitorId: id, writes: 1, uploadBytes })
     .onConflictDoUpdate({
       target: demoUsage.visitorId,
@@ -117,10 +120,13 @@ export async function runAction(name: string, input: unknown, caller: Caller): P
     const quote = action.roles === "public" ? `quote:${readApprovalToken(caller.config.secret, (parsed.data as { token: string }).token, caller.now)}` : undefined;
     await countDemoUse(caller, JSON.stringify(parsed.data).length, quote);
   }
+  const run = async () => (action.roles === "public"
+    ? action.run(await publicContext(caller), parsed.data)
+    : action.run(await staffContext(caller), parsed.data));
   try {
-    return action.roles === "public"
-      ? await action.run(await publicContext(caller), parsed.data)
-      : await action.run(await staffContext(caller), parsed.data);
+    if (!action.heavy) return await run();
+    const person = caller.actor?.id ?? "nobody";
+    return await turns.heavy.run(caller.who ?? { person, network: person }, run, caller.config.demo);
   } catch (error) {
     if (postgresCode(error) === "23505") throw new AppError(409, "changed_by_someone_else", "Someone else did this at the same moment. Reload and check.");
     throw error;
