@@ -188,11 +188,17 @@ describe("the company every new visitor gets a copy of (N1)", () => {
 
 describe("the disk (N2)", () => {
   it("holds a short log, and the log is not counted as data", async () => {
-    Object.assign(DEMO, { copies: 4, makeRoomMs: 0, bytes: 110 * MB });
+    Object.assign(DEMO, { copies: 25, makeRoomMs: 0, bytes: 180 * MB });
     const folder = newFolder();
     const demo = await openDemo(folder);
-    for (let i = 0; i < 40; i++) { await demo.make(`v${i}`, null); await demo.hasRoom(); pass(1); }
-    expect(size(path.join(folder, "pg_wal")) / MB).toBeLessThan(80);
+    let longest = 0;
+    for (let i = 0; i < 40; i++) {
+      await demo.make(`v${i}`, null);
+      await demo.hasRoom();
+      longest = Math.max(longest, size(path.join(folder, "pg_wal")));
+      pass(1);
+    }
+    expect(longest / MB).toBeLessThan(72); // cleaning up after dropped copies included
     expect(await demo.hasRoom()).toBe(true);
     Object.assign(DEMO, { bytes: size(folder, "pg_wal") + 5 * MB });
     (demo as unknown as { size: { at: number } }).size.at = 0;

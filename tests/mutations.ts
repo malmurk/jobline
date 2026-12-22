@@ -229,6 +229,11 @@ export const mutations: Mutation[] = [
     edits: one("src/server/demo.ts", "if (Number(rows[0]!.bytes) > DEMO.logBytes) await this.cutLog();", ""),
   },
   {
+    name: "clean-up-everything", trap: "Cleaning up fills the log", removed: "Only PostgreSQL's own lists are cleaned up, not the tables of visitors",
+    test: "tests/hosting.test.ts", title: "holds a short log",
+    edits: one("src/server/demo.ts", "`vacuum ${rows.map(({ name }) => `pg_catalog.\"${name}\"`).join(\", \")}`", "rows.length ? \"vacuum\" : \"\""),
+  },
+  {
     name: "log-counted", trap: "Ordinary visits fill the demo for good", removed: "The log does not count as data",
     test: "tests/hosting.test.ts", title: "holds a short log",
     edits: one("src/server/demo.ts", "if (e.name === \"pg_wal\") return 0;", ""),

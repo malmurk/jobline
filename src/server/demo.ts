@@ -225,8 +225,10 @@ export class DemoCopies {
     if (now - this.template.madeAt > this.lifeMs) await this.renewTemplate();
     if (this.dropped >= 10) {
       // Dropped tables leave dead rows in PostgreSQL's own lists, and nothing here cleans up by itself.
+      // Only those lists: the tables of visitors are soon dropped, and going through them would fill the log.
       this.dropped = 0;
-      await this.client.exec("vacuum");
+      const { rows } = await this.client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'pg_catalog'::regnamespace and relkind = 'r'");
+      await this.client.exec(`vacuum ${rows.map(({ name }) => `pg_catalog."${name}"`).join(", ")}`);
     }
     this.made.forgetBefore(now - DEMO.newPerAddress.ms);
     await this.keepLogShort();
@@ -268,6 +270,7 @@ export class DemoCopies {
   private async drop(schema: string): Promise<void> {
     await this.client.exec(`set client_min_messages to warning; drop schema if exists "${schema}" cascade`);
     this.dropped += 1;
+    await this.keepLogShort();
   }
 
   private async copyBytes(schema: string): Promise<number> {
