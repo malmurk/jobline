@@ -378,7 +378,7 @@ describe("heavy work (N5, N6)", () => {
       expect(done).toBeLessThanOrEqual(3);
       const answers = await Promise.all(pile);
       expect([answers.filter((a) => a === "200 ok").length, answers.filter((a) => a === "429 busy").length]).toEqual([8, 12]);
-      await new Promise((r) => setTimeout(r, 300)); // the last break
+      await new Promise((r) => setTimeout(r, 2_100)); // the last break, 2 seconds at most, still holds a place
     }
   });
 });
